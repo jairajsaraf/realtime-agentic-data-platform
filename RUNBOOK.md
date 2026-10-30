@@ -1103,3 +1103,54 @@ Responses reuse the API's typed models (`rtdp.api.models`) as MCP structured out
 results carry schemas end to end. stdio is the only v1 transport (Streamable HTTP/SSE are
 documented later options, not built). Tests are deterministic and offline — the suite drives the
 FastAPI app in-process — and the CI `mcp-extra` job runs them with the extra installed.
+
+
+## L. Aviation workspace
+
+The frontend in `frontend/` is a Vercel application. Its server routes forward
+only to the fixed `RTDP_DEMO_BACKEND_URL`, authenticating with the server-only
+`RTDP_DEMO_SERVICE_TOKEN`. Configure the matching `RTDP_DEMO_SERVICE_TOKEN` in
+the Space. Never put either backend credentials or model keys in public variables.
+
+The Space keeps the Gradio SDK and runs an outer FastAPI demo transport. Its
+`/demo/status`, `/demo/map`, and `/demo/ask` routes are authenticated and separate
+from Stage 2A. Core `/health` and `/livez` retain their original semantics.
+Install the existing `[agent,otel]` extras using the deployed commit's SHA pin.
+
+Default `RTDP_DEMO_DATA_MODE=synthetic` seeds five synthetic aircraft with 155
+historical observations across two snapshots. Aircraft counts differ from
+observation counts. Both map and agent use this same warehouse through the API.
+The fixed window ends at 2026-10-29T12:15:00Z; it is not a current flight feed.
+
+For the model, set the existing `RTDP_AGENT_BASE_URL`, `RTDP_AGENT_MODEL` and
+`RTDP_AGENT_API_KEY` only in the approved server environment. Use an unbilled
+Gemini project and no paid fallback. Missing model configuration disables agent
+submission while retaining authenticated map reads. Never test live calls
+without separate approval. No UI control starts ingestion.
+
+OTLP HTTP is opt-in: set `RTDP_OTEL_ENABLED=true`,
+`RTDP_OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf`,
+`RTDP_OTEL_EXPORTER_OTLP_ENDPOINT=https://otlp.us5.datadoghq.com/v1/traces`,
+and configure `RTDP_OTEL_EXPORTER_OTLP_HEADERS` as a secret JSON object containing
+`dd-api-key` and `compute_stats` (value `true` as a string). The default protocol
+remains gRPC. Do not log or commit the JSON header value.
+
+Datadog dashboard publication and live validation remain manual approvals.
+HTTP failures indicate transport/service failures, not answer correctness.
+
+### Conditional real-data activation
+
+`RTDP_DEMO_DATA_MODE=opensky` skips synthetic bootstrap and consumes the fixed
+configured `RTDP_AGENT_API_URL`. Before enabling it, verify the applicable written
+OpenSky agreement, public-display permission, quota, and a separately approved
+ingestion deployment. Credentials alone do not establish those permissions.
+No OpenSky call is performed by connecting the map. If a window exceeds the
+bounded read cap, display sampled historical observations without current-fleet
+claims. Source timestamps determine freshness, not browser refresh time.
+
+### Release checks
+
+Run default, agent-extra and telemetry-extra Python suites plus frontend type
+checking, build and browser tests. Tests use synthetic fixtures and scripted
+models; CI never depends on a live model, Datadog or OpenSky. Deployment, real
+secret creation and publication remain separate operator actions.

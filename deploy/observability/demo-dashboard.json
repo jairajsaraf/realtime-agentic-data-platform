@@ -1,0 +1,40 @@
+{
+  "title": "rtdp demo — HTTP activity",
+  "description": "Synthetic demo service. Query identifiers are provisional until verified against emitted US5 APM telemetry. HTTP failures do not measure answer correctness. No host Agent checks.",
+  "layout_type": "ordered",
+  "widgets": [
+    {
+      "definition": {
+        "type": "note",
+        "content": "Synthetic demo · Service-wide HTTP activity, not answer correctness. Queries require live validation before publication; absent data is not proof of uptime.",
+        "background_color": "white",
+        "font_size": "14",
+        "text_align": "left"
+      }
+    },
+    {
+      "definition": {
+        "type": "timeseries",
+        "title": "Demo HTTP request activity (requests/s)",
+        "requests": [{"display_type": "line", "q": "sum:trace.http.server.request.hits{service:rtdp-demo}.as_rate()"}]
+      }
+    },
+    {
+      "definition": {
+        "type": "timeseries",
+        "title": "Demo HTTP 5xx failures (not answer-quality failures)",
+        "requests": [{"display_type": "bars", "q": "sum:trace.http.server.request.hits{service:rtdp-demo,http.status_code:5*}.as_count()"}]
+      }
+    },
+    {
+      "definition": {
+        "type": "timeseries",
+        "title": "Demo HTTP request latency (p50/p95, seconds)",
+        "requests": [
+          {"display_type": "line", "q": "p50:trace.http.server.request{service:rtdp-demo}"},
+          {"display_type": "line", "q": "p95:trace.http.server.request{service:rtdp-demo}"}
+        ]
+      }
+    }
+  ]
+}

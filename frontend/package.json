@@ -1,0 +1,8 @@
+{
+  "name": "rtdp-workspace",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {"dev":"next dev --hostname 127.0.0.1", "build":"next build", "start":"next start --hostname 127.0.0.1", "typecheck":"tsc --noEmit", "test":"playwright test"},
+  "dependencies": {"next":"16.4.3", "react":"19.3.1", "react-dom":"19.3.1", "leaflet":"1.9.4"},
+  "devDependencies": {"typescript":"^5", "@types/node":"^24", "@types/react":"^19", "@types/react-dom":"^19", "@types/leaflet":"^1.9", "@playwright/test":"^1.58"}
+}

@@ -49,7 +49,7 @@ def test_health_and_livez(backend):
 
 def test_two_snapshots_and_counts(backend):
     snapshots = backend.call("/snapshots")["response"]
-    assert len(snapshots) == len(space.SEEDS) == 2
+    assert len(snapshots) == len(space.BATCH_SIZES) == 2
     latest = backend.call("/stats/flights-per-interval", interval="day")
     assert latest["endpoint"] == "GET /stats/flights-per-interval?interval=day"
     assert _total(latest) == sum(b["rows_written"] for b in backend.ingest_summary)
@@ -83,9 +83,10 @@ def test_dq_summary_comes_from_the_ingest_and_says_so(backend):
     summary = backend.dq_summary()
     assert "not an API endpoint" in summary["endpoint"]
     batches = summary["response"]["batches"]
-    assert [b["seed"] for b in batches] == list(space.SEEDS)
-    assert all(b["dq_failure_cases"] == 0 and b["rows_written"] == b["rows_in_batch"]
-               for b in batches)
+    assert [b["rows_in_batch"] for b in batches] == list(space.BATCH_SIZES)
+    assert all(
+        b["dq_failure_cases"] == 0 and b["rows_written"] == b["rows_in_batch"] for b in batches
+    )
 
 
 def test_concurrent_calls_are_safe(backend):
@@ -108,7 +109,14 @@ def test_close_removes_the_workdir(tmp_path):
 
 
 # ------------------------------------------------------------------ boundary: API only
-_ALLOWED_RTDP = {"rtdp.api.app", "rtdp.config", "rtdp.ingest", "rtdp.sources.synthetic"}
+_ALLOWED_RTDP = {
+    "rtdp.api.app",
+    "rtdp.config",
+    "rtdp.ingest",
+    "rtdp.sources.base",
+    "rtdp.telemetry",
+    "rtdp.agent.runtime",
+}
 _FORBIDDEN_TOP = {"duckdb", "pyiceberg", "boto3", "pandas", "pandera", "pyarrow"}
 
 
@@ -145,11 +153,14 @@ def _locked_version(package: str) -> str:
 
 
 def test_requirements_pin_pyiceberg_to_the_lock_and_keep_the_commit_placeholder():
-    lines = [ln for ln in (_APP.parent / "requirements.txt").read_text().splitlines()
-             if ln and not ln.startswith("#")]
+    lines = [
+        ln
+        for ln in (_APP.parent / "requirements.txt").read_text().splitlines()
+        if ln and not ln.startswith("#")
+    ]
     assert lines == [
         f"pyiceberg=={_locked_version('pyiceberg')}",
-        "rtdp @ git+https://github.com/jairajsaraf/realtime-agentic-data-platform"
+        "rtdp[agent,otel] @ git+https://github.com/jairajsaraf/realtime-agentic-data-platform"
         "@__RTDP_COMMIT_SHA__",
     ]
 

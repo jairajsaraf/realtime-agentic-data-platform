@@ -649,11 +649,25 @@ def create_demo_app(backend: Backend, *, answer=None, clock=time.monotonic) -> F
     return app
 
 
-if __name__ == "__main__":
-    import gradio as gr
-    import uvicorn
+def launch(backend: Backend, *, host="0.0.0.0", port=7860, prevent_thread_lock=False):
+    """Start through Gradio's own ``launch`` (required on ZeroGPU) with the demo routes attached.
 
-    backend = Backend()
-    app = create_demo_app(backend)
-    app = gr.mount_gradio_app(app, build_ui(backend), path="/")
-    uvicorn.run(app, host="0.0.0.0", port=7860)
+    ``app_kwargs`` is passed to the FastAPI constructor, whose documented ``routes`` and
+    ``middleware`` parameters carry the /demo/* routes and their DemoGuard middleware.
+    """
+    demo_app = create_demo_app(backend)
+    ui = build_ui(backend)
+    ui.launch(
+        server_name=host,
+        server_port=port,
+        prevent_thread_lock=prevent_thread_lock,
+        app_kwargs={
+            "routes": [r for r in demo_app.routes if r.path.startswith("/demo/")],
+            "middleware": list(demo_app.user_middleware),
+        },
+    )
+    return ui
+
+
+if __name__ == "__main__":
+    launch(Backend())

@@ -11,6 +11,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
+from pydantic import SecretStr
 
 _APP = Path(__file__).resolve().parents[1] / "deploy" / "hf-space" / "app.py"
 _spec = importlib.util.spec_from_file_location("hf_space_app", _APP)
@@ -229,3 +230,33 @@ def test_ui_builds_and_exposes_named_endpoints(backend):
     demo = space.build_ui(backend)
     names = {fn.api_name for fn in demo.fns.values() if fn.api_name}
     assert {"health", "livez", "snapshots", "dq", "counts", "flights"} <= names
+
+
+def test_launch_serves_demo_routes_and_ui_on_one_gradio_server(backend):
+    pytest.importorskip("gradio")
+    import socket
+    import urllib.error
+    import urllib.request
+
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
+    backend.settings.demo_service_token = SecretStr("t")
+    ui = space.launch(backend, host="127.0.0.1", port=port, prevent_thread_lock=True)
+
+    def get(path, token=None):
+        req = urllib.request.Request(f"http://127.0.0.1:{port}{path}")
+        if token:
+            req.add_header("Authorization", f"Bearer {token}")
+        try:
+            with urllib.request.urlopen(req, timeout=10) as response:
+                return response.status
+        except urllib.error.HTTPError as exc:
+            return exc.code
+
+    try:
+        assert get("/demo/status") == 401
+        assert get("/demo/status", "t") == 200
+        assert get("/") == 200
+    finally:
+        ui.close()

@@ -44,6 +44,10 @@ BATCH_SIZES = (75, 80)
 WINDOW_START = "2026-10-29T12:00:00Z"
 WINDOW_END = "2026-10-29T12:15:00Z"
 LATEST = "latest"
+# Live mode expires old snapshots every N successful appends, keeping Settings.expire_retain_last
+# (default 10, ~10 min at 60 s polls): far longer than a map read pinned to the latest one.
+# ponytail: table peaks at retain_last + N snapshots; expire every poll if metadata still drags.
+EXPIRE_EVERY_BATCHES = 10
 
 
 class Backend:
@@ -113,6 +117,8 @@ class Backend:
         transient 503 read or a failed tick that run_stream retries with backoff. Add a
         write-side lock only if those show up in logs.
         """
+        from rtdp.maintenance import expire_snapshots
+        from rtdp.query import load_bronze_table  # the table handle `rtdp maintain` expires
         from rtdp.stream import run_stream
 
         log = logging.getLogger(__name__)
@@ -121,7 +127,10 @@ class Backend:
             if self._stop.wait(seconds):
                 raise KeyboardInterrupt  # run_stream's clean-exit path
 
+        appends = 0
+
         def on_batch(index: int, result) -> None:
+            nonlocal appends
             self.ingest_summary.append(
                 {
                     "batch": index + 1,
@@ -134,6 +143,13 @@ class Backend:
             )
             self.rows_ingested += result.rows_written
             del self.ingest_summary[:-50]  # keep the DQ panel to recent batches
+            appends += 1
+            if appends % EXPIRE_EVERY_BATCHES == 0:
+                try:  # same thread as the appends, so expiry never races an ingest commit
+                    table = load_bronze_table(self.settings)
+                    expire_snapshots(table, retain_last=self.settings.expire_retain_last)
+                except Exception as exc:
+                    log.error("snapshot expiry failed: %s", type(exc).__name__)
 
         def on_error(index: int, exc: Exception) -> None:
             log.error("live ingest poll %d failed: %s", index, type(exc).__name__)

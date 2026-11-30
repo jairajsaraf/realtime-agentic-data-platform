@@ -165,11 +165,65 @@ def test_live_mode_thread_appends_rows_the_api_serves(tmp_path):
     assert not (tmp_path / "live").exists()
 
 
+def test_live_mode_expires_old_snapshots_and_keeps_serving(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from rtdp.config import Settings
+    from rtdp.sources.base import RawBatch
+
+    now = int(time.time())
+    records = [
+        {**row, "time_position": now, "last_contact": now} for row in space.fixture_records()[:5]
+    ]
+    appends = 8
+
+    class StubSource:  # no network: 8 non-empty polls, then empty ones
+        name = "opensky_live"
+        calls = 0
+
+        def fetch(self):
+            self.calls += 1
+            if self.calls > appends:
+                time.sleep(0.05)
+                return RawBatch([], self.name)
+            return RawBatch(records, self.name)
+
+    monkeypatch.setattr(space, "EXPIRE_EVERY_BATCHES", 3)
+    settings = Settings(
+        _env_file=None,
+        demo_data_mode="opensky",
+        demo_service_token="test-only-demo-token",
+        stream_interval_seconds=0,
+        expire_retain_last=2,
+    )
+    source = StubSource()
+    instance = space.Backend(tmp_path / "live", settings=settings, source=source)
+    try:
+        deadline = time.monotonic() + 60
+        while source.calls <= appends + 1 and time.monotonic() < deadline:
+            time.sleep(0.05)  # the 10th fetch starts only after the 8th append's expiry ran
+        assert instance.rows_ingested == appends * len(records)
+        snapshots = instance.call("/snapshots")["response"]
+        # expired after appends 3 and 6 (down to 2 each time), then 2 more appends
+        assert len(snapshots) == 4 <= settings.expire_retain_last + space.EXPIRE_EVERY_BATCHES
+        day = instance.call("/stats/flights-per-interval", interval="day")
+        assert _total(day) == instance.rows_ingested  # data files survive metadata expiry
+        assert instance.call("/flights", limit=5)["response"]["count"] == 5
+        auth = {"Authorization": "Bearer test-only-demo-token"}
+        with TestClient(space.create_demo_app(instance)) as client:
+            frame = client.get("/demo/map", headers=auth).json()
+        assert frame["observations"]
+    finally:
+        instance.close()
+
+
 # ------------------------------------------------------------------ boundary: API only
 _ALLOWED_RTDP = {
     "rtdp.api.app",
     "rtdp.config",
     "rtdp.ingest",
+    "rtdp.maintenance",  # live-mode snapshot expiry (writer side, like rtdp.stream)
+    "rtdp.query",  # only load_bronze_table, the handle expiry runs on; reads stay on the API
     "rtdp.sources.base",
     "rtdp.sources.opensky",
     "rtdp.stream",

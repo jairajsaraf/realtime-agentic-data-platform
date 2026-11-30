@@ -21,7 +21,7 @@ from rtdp import telemetry
 from rtdp.agent.tools import ApiToolExecutor, static_registry
 from rtdp.api import create_app
 from rtdp.catalog import build_catalog
-from rtdp.config import LogFormat
+from rtdp.config import LogFormat, Settings
 from rtdp.ingest import run_ingest
 from rtdp.sources.synthetic import SyntheticSource
 
@@ -30,9 +30,7 @@ from rtdp.sources.synthetic import SyntheticSource
 # them, while the CI `[otel]` job (`uv run --extra otel -- pytest tests/test_telemetry.py`) runs
 # them. None of these tests emit spans, so nothing is ever exported over the network.
 _OTEL_INSTALLED = importlib.util.find_spec("opentelemetry") is not None
-otel_required = pytest.mark.skipif(
-    not _OTEL_INSTALLED, reason="requires the optional [otel] extra"
-)
+otel_required = pytest.mark.skipif(not _OTEL_INSTALLED, reason="requires the optional [otel] extra")
 
 
 def test_otel_and_log_settings_default_off(file_settings):
@@ -41,6 +39,68 @@ def test_otel_and_log_settings_default_off(file_settings):
     assert file_settings.otel_exporter_otlp_endpoint is None
     assert file_settings.log_format is LogFormat.TEXT
     assert file_settings.log_level == "INFO"
+
+
+def test_demo_and_exporter_settings_are_fail_closed_and_secret():
+    from pydantic import ValidationError
+
+    settings = Settings(
+        _env_file=None,
+        demo_service_token="demo-private",
+        otel_exporter_otlp_headers='{"dd-api-key":"header-private","compute_stats":"true"}',
+    )
+    assert settings.demo_data_mode == "synthetic"
+    assert settings.otel_exporter_otlp_protocol == "grpc"
+    assert "demo-private" not in repr(settings)
+    assert "header-private" not in settings.model_dump_json()
+    for bad in ('{"key":3}', '["header-private"]', "header-private"):
+        with pytest.raises(ValidationError) as error:
+            Settings(_env_file=None, otel_exporter_otlp_headers=bad)
+        assert "header-private" not in str(error.value)
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None, otel_exporter_otlp_protocol="http/json")
+
+
+@otel_required
+@pytest.mark.parametrize("protocol", ["grpc", "http/protobuf"])
+def test_exporter_protocol_and_secret_headers(file_settings, monkeypatch, protocol):
+    from types import SimpleNamespace
+
+    from opentelemetry import trace
+    from opentelemetry.sdk.trace import export
+
+    captured = {}
+
+    def exporter(**kwargs):
+        captured.update(kwargs)
+        return object()
+
+    module = "http" if protocol == "http/protobuf" else "grpc"
+    monkeypatch.setitem(
+        sys.modules,
+        f"opentelemetry.exporter.otlp.proto.{module}.trace_exporter",
+        SimpleNamespace(OTLPSpanExporter=exporter),
+    )
+    monkeypatch.setattr(
+        export,
+        "BatchSpanProcessor",
+        lambda exporter: SimpleNamespace(shutdown=lambda: None),
+    )
+    monkeypatch.setattr(trace, "set_tracer_provider", lambda provider: None)
+    monkeypatch.setattr(telemetry, "_tracing_ready", False)
+    settings = Settings(
+        _env_file=None,
+        otel_enabled=True,
+        otel_exporter_otlp_protocol=protocol,
+        otel_exporter_otlp_endpoint="https://collector.example/v1/traces",
+        otel_exporter_otlp_headers='{"dd-api-key":"private","compute_stats":"true"}',
+    )
+    # No processor/exporter can reach the network in this test.
+    assert telemetry._setup_tracing(settings) is True
+    assert captured == {
+        "endpoint": "https://collector.example/v1/traces",
+        "headers": {"dd-api-key": "private", "compute_stats": "true"},
+    }
 
 
 def test_init_telemetry_noop_and_dependency_free_when_disabled(file_settings):
@@ -487,7 +547,10 @@ def test_ingest_result_equivalent_spans_on_vs_off(tmp_path, monkeypatch):
 
     # Behavior-relevant IngestResult fields identical (snapshot_id not compared across catalogs).
     assert (off.rows_in, off.rows_written, off.snapshot_count, off.dq.ok) == (
-        on.rows_in, on.rows_written, on.snapshot_count, on.dq.ok,
+        on.rows_in,
+        on.rows_written,
+        on.snapshot_count,
+        on.dq.ok,
     )
     assert off.dq.ok is True and on.dq.ok is True
     assert off.snapshot_id is not None and on.snapshot_id is not None
@@ -510,3 +573,11 @@ def test_tool_result_equivalent_spans_on_vs_off(monkeypatch):
 
     assert off == on  # dataclass equality over every field
     assert [sp.name for sp in exporter.get_finished_spans()] == ["rtdp.agent.tool_call"]
+
+
+def test_empty_export_headers_are_unset():
+    from rtdp.config import Settings
+
+    assert (
+        Settings(_env_file=None, otel_exporter_otlp_headers="").otel_exporter_otlp_headers is None
+    )

@@ -1,0 +1,221 @@
+/* tailwind theme + utilities only; preflight is skipped so the existing styles are untouched */
+@layer theme, base, components, utilities;
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities);
+
+/* Day chart */
+:root {
+  --ground:#e3eae6; --panel:#f8faf7; --ink:#15303a; --dim:#4f6166; --rule:#c6d2cd;
+  --teal:#285f66; --amber:#9b621d; --signal:#2b66a8; --grid:#b3c3bc; --hover:#edf2ee; --muted:#e7ede9;
+  --notice-bg:#f6ecdc; --notice-ink:#6b4410; --error-bg:#f8e3df; --error-ink:#8a2a1c;
+  /* The tool log stays a dark terminal in both schemes. */
+  --term:#0f1d22; --term-ink:#d3e0dd; --term-dim:#8ea3a6; --term-key:#d9a055;
+  color-scheme:light;
+}
+/* Night chart */
+@media (prefers-color-scheme: dark) {
+  :root {
+    --ground:#132026; --panel:#1a2a30; --ink:#dce6e3; --dim:#93a7a9; --rule:#2b3e45;
+    --teal:#7dbdb8; --amber:#d9a055; --signal:#82aee0; --grid:#26393f; --hover:#21343a; --muted:#223439;
+    --notice-bg:#3a2e1c; --notice-ink:#ecc98e; --error-bg:#40231f; --error-ink:#f2b3a7;
+    color-scheme:dark;
+  }
+}
+
+* { box-sizing:border-box }
+body { margin:0; background:var(--ground); color:var(--ink); font:15px/1.5 var(--font-ui),"Segoe UI",Arial,sans-serif }
+h1,h2,h3,h4,p,dl,dd,ol,ul { margin:0 }
+ol,ul { padding:0; list-style:none }
+button,textarea,select,input { font:inherit; color:inherit }
+a { color:var(--signal); text-underline-offset:3px }
+button { cursor:pointer }
+button:disabled { cursor:default; opacity:.55 }
+button:focus-visible,a:focus-visible,textarea:focus-visible,select:focus-visible,summary:focus-visible,[tabindex]:focus-visible {
+  outline:2px solid var(--signal); outline-offset:2px }
+[hidden] { display:none!important }
+.data { font-family:var(--font-data),Consolas,monospace; font-size:.86em; font-variant-numeric:tabular-nums }
+
+/* Page: the console takes whatever height the header leaves. */
+.app { display:flex; flex-direction:column; min-height:100dvh }
+
+/* Top bar */
+.topbar { position:sticky; top:0; z-index:1100; display:flex; align-items:center; gap:20px; height:56px; padding:0 16px; background:var(--panel); border-bottom:1px solid var(--rule) }
+.brand-h { font-size:16px; font-weight:400 }
+.brand { display:flex; align-items:center; gap:10px; color:var(--ink); text-decoration:none; white-space:nowrap }
+.brand-mark { display:grid; place-items:center; width:30px; height:30px; border-radius:6px; background:var(--teal); color:var(--panel) }
+.brand strong { font-size:17px; font-weight:600 }
+.brand-name { font-size:16px; color:var(--dim) }
+.topbar-actions { margin-left:auto; display:flex; align-items:center; gap:10px }
+.mode-pill { font-size:13px; padding:4px 10px; border-radius:999px; background:var(--notice-bg); color:var(--notice-ink); white-space:nowrap }
+.button { min-height:36px; padding:6px 14px; border:1px solid var(--rule); border-radius:6px; background:var(--panel); font-size:14px; font-weight:500; white-space:nowrap }
+.button:hover:not(:disabled) { background:var(--hover) }
+.source-link { font-size:14px; white-space:nowrap }
+.primary { background:var(--teal); border-color:var(--teal); color:var(--panel) }
+.primary:hover:not(:disabled) { background:var(--ink); border-color:var(--ink) }
+
+/* Synthetic notice and build strip */
+.about { grid-area:about; background:var(--panel); border-bottom:1px solid var(--rule) }
+.site-notice { padding:6px 16px; font-size:13px; background:var(--notice-bg); color:var(--notice-ink) }
+.build { display:flex; align-items:center; gap:16px; padding:8px 16px }
+.build h2 { font-size:14px; font-weight:600; white-space:nowrap }
+.build ol { flex:1; display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); counter-reset:step }
+.build li { counter-increment:step; display:grid; grid-template-columns:auto minmax(0,1fr); column-gap:8px; align-items:center; padding:0 12px; border-left:1px solid var(--rule) }
+.build li::before { content:counter(step); grid-row:span 2; display:grid; place-items:center; width:20px; height:20px; border-radius:50%; border:1.5px solid var(--teal); color:var(--teal); font:500 11px var(--font-data),monospace }
+.build strong { font-size:13px; font-weight:600 }
+.build span { font-size:12px; color:var(--dim) }
+
+/* Console grid */
+/* The feed keeps at least 120px; a tall aircraft panel scrolls instead of squeezing it out. */
+.console { flex:1 0 560px; min-height:0; display:grid; grid-template-columns:300px minmax(0,1fr) 380px; grid-template-rows:auto minmax(0,auto) minmax(120px,1fr);
+  grid-template-areas:"about about about" "fleet chart dock" "feed chart dock" }
+.console.exploring { grid-template-columns:300px minmax(0,1fr); grid-template-areas:"about about" "fleet chart" "feed chart" }
+.fleet,.feed,.dock { background:var(--panel); min-width:0 }
+.fleet { grid-area:fleet; border-right:1px solid var(--rule); padding:14px 16px; display:grid; gap:12px; align-content:start; overflow:auto; min-height:0 }
+.feed { grid-area:feed; border-right:1px solid var(--rule); border-top:1px solid var(--rule); padding:14px 16px; overflow:auto; min-height:0 }
+.dock { grid-area:dock; border-left:1px solid var(--rule); padding:14px 18px 24px; overflow:auto; display:grid; gap:14px; align-content:start }
+/* The strip, tile notice and legend stack over the map in flow: the strip stays on top in the console and joins the bottom stack while exploring. */
+.chart { grid-area:chart; position:relative; overflow:hidden; min-height:0; background:var(--ground); display:flex; flex-direction:column; justify-content:flex-end; align-items:flex-start; gap:6px; padding:12px }
+.chart > .chart-strip,.chart > .notice,.map-legend { position:relative; z-index:800; max-width:100% }
+.panel-head { display:flex; align-items:baseline; justify-content:space-between; gap:8px }
+.panel-head h2 { font-size:15px; font-weight:600; white-space:nowrap }
+.count { color:var(--dim) }
+.badge { font-size:12px; padding:1px 8px; border-radius:999px; border:1px solid var(--rule); color:var(--dim) }
+.empty { color:var(--dim); font-size:14px }
+.fine-print { font-size:12px; color:var(--dim) }
+
+/* Map */
+.map-region,.flight-map { position:absolute; inset:0 }
+.map-loading { padding:40px; color:var(--dim) }
+.leaflet-container { font:13px var(--font-ui),sans-serif; background:var(--ground) }
+.leaflet-tile-pane { filter:saturate(.2) contrast(.9) brightness(1.04) }
+@media (prefers-color-scheme: dark) { .leaflet-tile-pane { filter:invert(1) hue-rotate(180deg) saturate(.25) brightness(.8) } }
+.graticule { stroke:var(--grid) }
+.leaflet-control-attribution { font-size:10px!important; background:color-mix(in srgb,var(--panel) 80%,transparent)!important; color:var(--dim) }
+.leaflet-control-attribution a { color:var(--dim) }
+.leaflet-tooltip { background:var(--panel); color:var(--ink); border:1px solid var(--rule); border-radius:4px; box-shadow:none; font:500 12px var(--font-data),monospace; padding:2px 6px }
+.leaflet-tooltip-right::before { border-right-color:var(--rule) }
+.leaflet-bar a { background:var(--panel); color:var(--ink); border-color:var(--rule) }
+.chart-strip { margin-bottom:auto; display:flex; flex-wrap:wrap; gap:6px 16px; align-items:baseline;
+  padding:6px 12px; background:color-mix(in srgb,var(--panel) 92%,transparent); border:1px solid var(--rule); border-radius:6px; font-size:13px }
+.strip-mode { font-weight:600 }
+.strip-snap { color:var(--dim); overflow-wrap:anywhere }
+.exploring .chart-strip { margin-bottom:0 }
+.map-heading { position:absolute; z-index:800; top:12px; left:12px; padding:10px 14px; background:var(--panel); border:1px solid var(--rule); border-radius:6px; max-width:calc(100% - 24px) }
+.map-heading h2 { font-size:18px; font-weight:600 }
+.map-heading p { font-size:13px; color:var(--dim) }
+.map-legend { display:flex; align-items:center; gap:8px; padding:4px 10px; font-size:12px; background:color-mix(in srgb,var(--panel) 92%,transparent); border:1px solid var(--rule); border-radius:6px }
+.aircraft-marker { color:var(--teal) }
+.aircraft-marker.selected { color:var(--amber) }
+.aircraft-marker svg > * { stroke:var(--panel) }
+.legend-dot { width:9px; height:9px; border-radius:50%; background:var(--teal); box-shadow:0 0 0 2px var(--panel) }
+.legend-line { width:20px; height:3px; background:#ad6919; margin-left:8px }
+
+/* Fleet */
+.fleet-list { display:grid; gap:2px }
+.fleet-list button { display:flex; width:100%; justify-content:space-between; align-items:center; padding:6px 10px; border:0; border-left:3px solid transparent; border-radius:0 4px 4px 0; background:transparent; text-align:left; font-size:14px }
+.fleet-list button:hover { background:var(--hover) }
+.fleet-list button.on { background:var(--hover); border-left-color:var(--amber); font-weight:600 }
+.fl-name { font-weight:500 }
+.detail { border-top:1px solid var(--rule); padding-top:12px }
+.detail-id { display:flex; align-items:baseline; gap:10px; margin-bottom:10px }
+.detail-id strong { font-size:22px; font-weight:600; color:var(--amber); line-height:1.1 }
+.detail-id .data { color:var(--dim) }
+.detail dl { display:grid; grid-template-columns:1fr 1fr; gap:8px 12px }
+.detail dl .wide { grid-column:1/-1 }
+.detail dt { font-size:12px; color:var(--dim) }
+.detail dd { font-size:14px; overflow-wrap:anywhere }
+.aircraft-select { display:grid; gap:4px; font-size:13px; font-weight:500 }
+.aircraft-select select { min-height:36px; padding:4px 8px; border:1px solid var(--rule); border-radius:6px; background:var(--ground) }
+.notice { font-size:13px; padding:8px 10px; border-radius:4px; background:var(--notice-bg); color:var(--notice-ink) }
+
+/* Feed */
+.feed .panel-head { margin-bottom:8px }
+.feed-list li { display:grid; grid-template-columns:auto minmax(0,1fr) auto auto; gap:10px; align-items:baseline; padding:4px 0; border-bottom:1px solid var(--rule); font-size:13px }
+.feed-list li.on .fl-name { color:var(--amber); font-weight:600 }
+.feed-list li > span:nth-child(3) { color:var(--dim) }
+
+/* Agent dock */
+.dock-intro { font-size:14px; color:var(--dim) }
+.composer { display:grid; gap:10px }
+/* Desktop dock scrolls; keep the composer pinned so a long answer never hides Ask agent.
+   With the tool log open it scrolls away, so the answer, its sources and the log fit in the dock together. */
+@media (min-width:861px) {
+  .composer { position:sticky; top:-14px; z-index:2; margin-top:-14px; padding:14px 0 12px; background:var(--panel); border-bottom:1px solid var(--rule) }
+  .dock:has(.evidence[open]) .composer { position:static }
+}
+.composer label { font-weight:600; font-size:14px }
+.composer textarea { width:100%; min-height:96px; resize:vertical; padding:10px 12px; border:1px solid var(--rule); border-radius:6px; background:var(--ground); line-height:1.45 }
+.suggestions { display:flex; flex-wrap:wrap; gap:6px }
+.suggestions button { padding:4px 10px; border:1px solid var(--rule); border-radius:999px; background:transparent; font-size:13px }
+.suggestions button[aria-pressed="true"] { border-color:var(--teal); color:var(--teal); background:var(--hover) }
+.composer-footer { display:flex; align-items:center; justify-content:space-between; gap:12px }
+.connection { font-size:13px; color:var(--dim); display:flex; gap:8px; align-items:baseline }
+.connection::before { content:""; flex:none; width:8px; height:8px; border-radius:50%; background:var(--amber); transform:translateY(-1px) }
+.connection.ok::before { background:var(--teal) }
+.retry { justify-self:start }
+.error { font-size:14px; padding:8px 10px; border-radius:4px; background:var(--error-bg); color:var(--error-ink) }
+
+/* Answer card */
+.speaker { font-size:12px; font-weight:600; color:var(--dim) }
+.asked { justify-self:end; max-width:90%; display:grid; gap:2px; padding:8px 12px; border:1px solid var(--rule); border-radius:10px 10px 2px 10px; background:var(--hover); font-size:14px; overflow-wrap:anywhere }
+.answer { display:grid; gap:10px; border-top:2px solid var(--teal); padding-top:12px }
+.answer-copy { font-size:16px; line-height:1.55; white-space:pre-wrap; overflow-wrap:anywhere }
+.sources { display:flex; flex-wrap:wrap; align-items:baseline; gap:6px 10px }
+.sources-label { font-size:12px; font-weight:600; color:var(--teal) }
+.sources ul { display:flex; flex-wrap:wrap; gap:6px; min-width:0 }
+.chip { display:inline-flex; flex-wrap:wrap; align-items:center; gap:6px; max-width:100%; padding:3px 8px 3px 3px; border:1px solid var(--rule); border-radius:6px; background:var(--ground); font-size:12px }
+.chip b { font:600 11px/1 var(--font-data),monospace; padding:4px 5px; border-radius:4px; background:var(--teal); color:var(--panel) }
+.chip code { font-family:var(--font-data),monospace; overflow-wrap:anywhere }
+.chip .snap { padding-left:6px; border-left:1px solid var(--rule); color:var(--dim); overflow-wrap:anywhere }
+.none,.meta { font-size:12px; color:var(--dim) }
+.evidence summary { width:fit-content; cursor:pointer; color:var(--signal); font-size:14px; font-weight:500 }
+.term { margin-top:8px; border-radius:6px; overflow:hidden; background:var(--term); color:var(--term-ink) }
+.term-bar { padding:6px 12px; border-bottom:1px solid #ffffff14; color:var(--term-dim); font:12px var(--font-data),monospace }
+/* Bounded so an opened tool log fits under the sticky composer and scrolls inside itself. */
+.term-body { max-height:min(360px,30dvh); overflow:auto; padding:10px 12px }
+.term-entry + .term-entry { margin-top:10px }
+.term-line { font:13px/1.6 var(--font-data),monospace }
+.term-prompt { color:var(--term-key) }
+.term-line strong { color:#fff; font-weight:600 }
+.term pre { margin:2px 0 0 14px; font:12px/1.55 var(--font-data),monospace; white-space:pre-wrap; overflow-wrap:anywhere }
+.evidence .fine-print { margin-top:6px }
+.observability { border-top:1px solid var(--rule); padding-top:12px }
+.obs-header { display:flex; justify-content:space-between; align-items:center; gap:12px }
+.obs-header strong { display:block; font-size:14px }
+.obs-header small { font-size:12px; color:var(--dim) }
+.switch { flex:none; position:relative; width:40px; height:22px; border-radius:999px; border:1px solid var(--rule); background:var(--muted); padding:0 }
+.switch span { position:absolute; top:2px; left:2px; width:16px; height:16px; border-radius:50%; background:var(--dim); transition:transform .15s }
+.switch[aria-checked="true"] { background:var(--teal); border-color:var(--teal) }
+.switch[aria-checked="true"] span { transform:translateX(18px); background:var(--panel) }
+.obs-body { display:grid; gap:8px; margin-top:10px; font-size:13px; color:var(--dim) }
+.obs-body iframe { width:100%; height:320px; border:1px solid var(--rule); border-radius:4px }
+
+/* Medium */
+@media (max-width:1180px) {
+  .console { grid-template-columns:260px minmax(0,1fr) 340px }
+  .console.exploring { grid-template-columns:260px minmax(0,1fr) }
+}
+/* The 260px rail is too narrow for coordinates in the feed; the selected aircraft's detail still shows them. */
+@media (min-width:861px) and (max-width:1180px) { .feed-list li > span:nth-child(3) { display:none } }
+/* Narrow: stack, chart first, agent right under it so its 503 state is on the first screen; the strip keeps stage names only. */
+@media (max-width:860px) {
+  .console,.console.exploring { display:flex; flex-direction:column; flex:none }
+  .chart { order:0; height:320px; flex:none }
+  .exploring .chart { height:62dvh }
+  .fleet,.feed,.dock { border:0; border-top:1px solid var(--rule) }
+  .dock { order:1 }
+  .about { order:2; border-bottom:0 }
+  .fleet { order:3; overflow:visible }
+  .feed { order:4; overflow:visible }
+  .fleet-list { display:flex; flex-wrap:wrap; gap:6px }
+  .fleet-list li { flex:none }
+  .fleet-list button { border:1px solid var(--rule); border-radius:999px; padding:4px 12px; gap:8px }
+  .fleet-list button.on { border-color:var(--amber) }
+  .mode-pill,.brand-name { display:none }
+  .build { flex-direction:column; align-items:start; gap:6px }
+  .build ol { display:flex; flex-wrap:wrap; gap:4px 14px }
+  .build li { padding:0; border:0 }
+  .build li::before { grid-row:auto }
+  .build span { display:none }
+}
+@media (prefers-reduced-motion: reduce) { .switch span { transition:none } }

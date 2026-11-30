@@ -84,7 +84,11 @@ def _setup_tracing(settings: Settings) -> bool:
         return True
     try:
         from opentelemetry import trace
-        from opentelemetry.exporter.otlp.proto.grpc.trace_exporter import OTLPSpanExporter
+
+        if settings.otel_exporter_otlp_protocol == "http/protobuf":
+            from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
+        else:
+            from opentelemetry.exporter.otlp.proto.grpc.trace_exporter import OTLPSpanExporter
         from opentelemetry.sdk.resources import Resource
         from opentelemetry.sdk.trace import TracerProvider
         from opentelemetry.sdk.trace.export import BatchSpanProcessor
@@ -98,7 +102,12 @@ def _setup_tracing(settings: Settings) -> bool:
         resource=Resource.create({"service.name": settings.otel_service_name})
     )
     endpoint = settings.otel_exporter_otlp_endpoint
-    exporter = OTLPSpanExporter(endpoint=endpoint) if endpoint else OTLPSpanExporter()
+    kwargs = {}
+    if endpoint:
+        kwargs["endpoint"] = endpoint
+    if settings.otel_exporter_otlp_headers is not None:
+        kwargs["headers"] = json.loads(settings.otel_exporter_otlp_headers.get_secret_value())
+    exporter = OTLPSpanExporter(**kwargs)
     provider.add_span_processor(BatchSpanProcessor(exporter))
     trace.set_tracer_provider(provider)
     _tracing_ready = True

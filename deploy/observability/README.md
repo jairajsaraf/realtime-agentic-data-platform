@@ -1,5 +1,42 @@
 # Observability assets (E6.3)
 
+## Aviation demo dashboard (not deployed)
+
+`demo-dashboard.json` is a separate, notification-free dashboard candidate for
+`service:rtdp-demo`. It does not replace `dashboard.json` or restore the retired
+host's checks. Its queries must be checked against actual emitted APM operation
+names and tags before import/publication; they have not been validated live.
+
+The demo can use the existing optional `[otel]` extra with:
+
+```text
+RTDP_OTEL_ENABLED=true
+RTDP_OTEL_SERVICE_NAME=rtdp-demo
+RTDP_OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
+RTDP_OTEL_EXPORTER_OTLP_ENDPOINT=https://otlp.us5.datadoghq.com/v1/traces
+RTDP_OTEL_EXPORTER_OTLP_HEADERS={"dd-api-key":"<secret from deployment settings>","compute_stats":"true"}
+```
+
+Header configuration is a secret JSON object of string values. Never place a real
+key in repository files, browser code, screenshots, or logs. Default configuration
+retains gRPC and disabled telemetry. Both exporter protocols remain optional.
+The boundary imports the selected exporter lazily and forwards configured headers.
+
+Datadog documents direct OTLP HTTP intake and the `compute_stats` header in its
+[US5 configuration guide](https://docs.datadoghq.com/opentelemetry/setup/otlp_ingest/traces/?site=us5).
+Before launch, an operator must separately verify account entitlement, successful
+trace receipt, operation/tag names, and that every dashboard panel has real data.
+Distinguish HTTP failures from completed but incorrect or incomplete agent answers.
+No traffic does not establish that the service is healthy.
+
+Create a dedicated sanitized shared dashboard only after reviewing every visible
+field, tag and widget. Review its iframe URL and a separate usable public URL for
+browsers unable to render the embed. The frontend visibility switch must not
+enable/disable telemetry collection. Sharing, importing, live calls, and deployment
+remain manual approval-gated actions; neither CI nor this asset applies them.
+
+## Retired-host assets
+
 **Status:** validated live on the retired host (E6.3); not currently deployed. The single host these
 assets were written for has been shut down, so no Datadog Agent is running and nothing is reporting.
 The files stay as reviewable assets for anyone who redeploys the VM path.

@@ -8,9 +8,12 @@ and provide real credentials/region — no code changes.
 
 from __future__ import annotations
 
+import json
 from enum import StrEnum
 from pathlib import Path
+from typing import Literal
 
+from pydantic import SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -36,6 +39,7 @@ class Settings(BaseSettings):
         env_file=".env",
         env_file_encoding="utf-8",
         extra="ignore",
+        hide_input_in_errors=True,
     )
 
     # --- storage selection ---
@@ -93,6 +97,9 @@ class Settings(BaseSettings):
     agent_temperature: float = 0.0  # near-deterministic generation
     agent_max_rows: int = 1000  # row cap the agent requests for DQ sampling (<= api_max_limit)
 
+    demo_service_token: SecretStr | None = None
+    demo_data_mode: Literal["synthetic", "opensky"] = "synthetic"
+
     # --- observability / telemetry (Stage E) ---
     # No-op by default: tracing export is OFF unless `otel_enabled` is true AND the optional
     # `[otel]` extra is installed (see rtdp.telemetry). Provider-agnostic — point the OTLP
@@ -100,10 +107,31 @@ class Settings(BaseSettings):
     otel_enabled: bool = False
     otel_service_name: str = "rtdp"
     otel_exporter_otlp_endpoint: str | None = None  # e.g. http://localhost:4317; None = SDK default
+    otel_exporter_otlp_protocol: Literal["grpc", "http/protobuf"] = "grpc"
+    otel_exporter_otlp_headers: SecretStr | None = None
     log_format: LogFormat = LogFormat.TEXT  # structured JSON logs in deploy via `json`
     log_level: str = "INFO"
 
     # --- derived values ---
+    @field_validator("otel_exporter_otlp_headers", mode="before")
+    @classmethod
+    def empty_otlp_headers(cls, value: object) -> object:
+        return None if value == "" else value
+
+    @field_validator("otel_exporter_otlp_headers")
+    @classmethod
+    def validate_otlp_headers(cls, value: SecretStr | None) -> SecretStr | None:
+        if value is not None:
+            try:
+                headers = json.loads(value.get_secret_value())
+            except (ValueError, TypeError):
+                raise ValueError("OTLP headers must be a JSON object of strings") from None
+            if not isinstance(headers, dict) or any(
+                not isinstance(k, str) or not isinstance(v, str) for k, v in headers.items()
+            ):
+                raise ValueError("OTLP headers must be a JSON object of strings")
+        return value
+
     @property
     def warehouse_location(self) -> str:
         """Iceberg warehouse root: ``s3://...`` for S3 backends, ``file://...`` for local."""

@@ -8,6 +8,7 @@ environment reads here.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 from ..config import Settings
@@ -70,6 +71,7 @@ def answer_question(
     *,
     llm: BaseChatModel | None = None,
     client=None,
+    on_event: Callable[[str, object], None] | None = None,
 ) -> AgentResult:
     """Answer one question end-to-end. Injectable ``llm``/``client`` keep this offline-testable."""
     own_client = client is None
@@ -87,6 +89,7 @@ def answer_question(
             tools=registry.definitions(),
             max_turns=settings.agent_max_turns,
             max_tool_calls=settings.agent_max_tool_calls,
+            on_event=on_event,
         )
     finally:
         if own_client:

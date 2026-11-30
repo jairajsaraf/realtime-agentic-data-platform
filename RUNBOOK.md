@@ -1103,3 +1103,89 @@ Responses reuse the API's typed models (`rtdp.api.models`) as MCP structured out
 results carry schemas end to end. stdio is the only v1 transport (Streamable HTTP/SSE are
 documented later options, not built). Tests are deterministic and offline — the suite drives the
 FastAPI app in-process — and the CI `mcp-extra` job runs them with the extra installed.
+
+
+## L. Aviation workspace
+
+The frontend in `frontend/` is a Vercel application. Its server routes forward
+only to the fixed `RTDP_DEMO_BACKEND_URL`, authenticating with the server-only
+`RTDP_DEMO_SERVICE_TOKEN`. Configure the matching `RTDP_DEMO_SERVICE_TOKEN` in
+the Space. Never put either backend credentials or model keys in public variables.
+
+The Space keeps the Gradio SDK and runs an outer FastAPI demo transport. Its
+`/demo/status`, `/demo/map`, and `/demo/ask` routes are authenticated and separate
+from Stage 2A. Core `/health` and `/livez` retain their original semantics.
+Install the existing `[agent,otel]` extras using the deployed commit's SHA pin.
+
+Default `RTDP_DEMO_DATA_MODE=synthetic` seeds five synthetic aircraft with 155
+historical observations across two snapshots. Aircraft counts differ from
+observation counts. Both map and agent use this same warehouse through the API.
+The fixed window ends at 2026-10-29T12:15:00Z; it is not a current flight feed.
+
+For the model, set the existing `RTDP_AGENT_BASE_URL`, `RTDP_AGENT_MODEL` and
+`RTDP_AGENT_API_KEY` only in the approved server environment. Use an unbilled
+Gemini project and no paid fallback. Missing model configuration disables agent
+submission while retaining authenticated map reads. Never test live calls
+without separate approval. No UI control starts ingestion.
+
+OTLP HTTP is opt-in: set `RTDP_OTEL_ENABLED=true`,
+`RTDP_OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf`,
+`RTDP_OTEL_EXPORTER_OTLP_ENDPOINT=https://otlp.us5.datadoghq.com/v1/traces`,
+and configure `RTDP_OTEL_EXPORTER_OTLP_HEADERS` as a secret JSON object containing
+`dd-api-key` and `compute_stats` (value `true` as a string). The default protocol
+remains gRPC. Do not log or commit the JSON header value.
+
+Datadog dashboard publication and live validation remain manual approvals.
+HTTP failures indicate transport/service failures, not answer correctness.
+
+### Conditional real-data activation
+
+`RTDP_DEMO_DATA_MODE=opensky` skips synthetic bootstrap and consumes the fixed
+configured `RTDP_AGENT_API_URL`. Before enabling it, verify the applicable written
+OpenSky agreement, public-display permission, quota, and a separately approved
+ingestion deployment. Credentials alone do not establish those permissions.
+No OpenSky call is performed by connecting the map. If a window exceeds the
+bounded read cap, display sampled historical observations without current-fleet
+claims. Source timestamps determine freshness, not browser refresh time.
+
+### Release checks
+
+Run default, agent-extra and telemetry-extra Python suites plus frontend type
+checking, build and browser tests. Tests use synthetic fixtures and scripted
+models; CI never depends on a live model, Datadog or OpenSky. Deployment, real
+secret creation and publication remain separate operator actions.
+
+### Frontend (`frontend/`)
+
+Next.js/TypeScript interface for the read-only agent and bounded aircraft observation API.
+
+From `frontend/`, run `npm ci`, then `npm run dev`. Configure the server-only values in
+`frontend/.env.example` through environment settings; never commit real values. The backend origin must be
+HTTPS (HTTP is allowed only for loopback development). The shared service token must
+match the Hugging Face demo's Settings value.
+
+Vercel's project root is `frontend/`. Deployment and real secrets require separate
+approval. The public default is synthetic data; map interaction never starts ingestion.
+
+Optional `RTDP_DATADOG_EMBED_URL` and `RTDP_DATADOG_PUBLIC_URL` must be reviewed HTTPS
+Datadog URLs. The public link is separate from a referrer-restricted embed. The dashboard
+is mounted only after the visitor turns it on; dashboard failure does not disable the agent.
+
+Verification: `npm run typecheck`, `npm run build`, `npx playwright install chromium`,
+then `npm test`. Browser tests intercept backend traffic and map tiles; no live model,
+OpenSky or Datadog service is used.
+
+The map uses OpenStreetMap tiles with visible attribution and ordinary browser caching.
+Do not prefetch, bulk-download or offer offline map downloads. Tile service availability
+is independent of the read API. See https://operations.osmfoundation.org/policies/tiles/.
+
+Framework references: https://nextjs.org/docs/app/getting-started/installation,
+https://nextjs.org/docs/app/api-reference/file-conventions/route,
+and https://leafletjs.com/reference.html.
+
+The demo additionally bounds admission to 60 model runs per hour per backend process.
+This limits anonymous quota use but is not visitor authentication; a restart resets the
+in-memory budget. Use provider-side hard free-tier limits before public launch.
+Set RTDP_WORKSPACE_ORIGIN to the exact reviewed HTTPS frontend origin. Production builds
+refuse /api/ask with 403 while it is unset or empty; development and tests fall back to
+the request's own origin. Origin checks are not authentication.

@@ -6,10 +6,12 @@ import ast
 import importlib.util
 import re
 import sys
+import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
+from pydantic import SecretStr
 
 _APP = Path(__file__).resolve().parents[1] / "deploy" / "hf-space" / "app.py"
 _spec = importlib.util.spec_from_file_location("hf_space_app", _APP)
@@ -108,12 +110,123 @@ def test_close_removes_the_workdir(tmp_path):
     instance.close()  # a second close is a no-op
 
 
+# ------------------------------------------------------------------ live mode: background ingest
+def test_live_mode_thread_appends_rows_the_api_serves(tmp_path):
+    from fastapi.testclient import TestClient
+
+    from rtdp.config import Settings
+    from rtdp.sources.base import RawBatch
+
+    now = int(time.time())
+    records = [
+        {**row, "time_position": now, "last_contact": now} for row in space.fixture_records()[:5]
+    ]
+
+    class StubSource:  # stands in for OpenSkyLiveSource; no network
+        name = "opensky_live"
+
+        def __init__(self):
+            self.calls = 0
+
+        def fetch(self):
+            self.calls += 1
+            if self.calls == 1:
+                raise ConnectionError("first poll fails; the thread must keep going")
+            if self.calls > 2:
+                time.sleep(0.05)
+                return RawBatch([], self.name)  # empty polls write no snapshot
+            return RawBatch(records, self.name)
+
+    settings = Settings(
+        _env_file=None,
+        demo_data_mode="opensky",
+        demo_service_token="test-only-demo-token",
+        stream_interval_seconds=0,  # backoff after the failed poll is 0 * 2 = 0 s
+    )
+    instance = space.Backend(tmp_path / "live", settings=settings, source=StubSource())
+    try:
+        deadline = time.monotonic() + 30
+        while not instance.rows_ingested and time.monotonic() < deadline:
+            time.sleep(0.05)
+        assert instance.rows_ingested >= 5
+        flights = instance.call("/flights", limit=5)
+        assert flights["status"] == 200 and flights["response"]["count"] == 5
+        auth = {"Authorization": "Bearer test-only-demo-token"}
+        with TestClient(space.create_demo_app(instance)) as client:
+            status = client.get("/demo/status", headers=auth).json()
+            frame = client.get("/demo/map", headers=auth).json()
+        assert status["mode"] == "opensky" and status["source"] == "opensky_live"
+        assert status["rows_ingested"] >= 5
+        assert frame["observations"]
+        assert {row["source_name"] for row in frame["observations"]} == {"opensky_live"}
+    finally:
+        instance.close()
+    assert not instance._ingest_thread.is_alive()
+    assert not (tmp_path / "live").exists()
+
+
+def test_live_mode_expires_old_snapshots_and_keeps_serving(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from rtdp.config import Settings
+    from rtdp.sources.base import RawBatch
+
+    now = int(time.time())
+    records = [
+        {**row, "time_position": now, "last_contact": now} for row in space.fixture_records()[:5]
+    ]
+    appends = 8
+
+    class StubSource:  # no network: 8 non-empty polls, then empty ones
+        name = "opensky_live"
+        calls = 0
+
+        def fetch(self):
+            self.calls += 1
+            if self.calls > appends:
+                time.sleep(0.05)
+                return RawBatch([], self.name)
+            return RawBatch(records, self.name)
+
+    monkeypatch.setattr(space, "EXPIRE_EVERY_BATCHES", 3)
+    settings = Settings(
+        _env_file=None,
+        demo_data_mode="opensky",
+        demo_service_token="test-only-demo-token",
+        stream_interval_seconds=0,
+        expire_retain_last=2,
+    )
+    source = StubSource()
+    instance = space.Backend(tmp_path / "live", settings=settings, source=source)
+    try:
+        deadline = time.monotonic() + 60
+        while source.calls <= appends + 1 and time.monotonic() < deadline:
+            time.sleep(0.05)  # the 10th fetch starts only after the 8th append's expiry ran
+        assert instance.rows_ingested == appends * len(records)
+        snapshots = instance.call("/snapshots")["response"]
+        # expired after appends 3 and 6 (down to 2 each time), then 2 more appends
+        assert len(snapshots) == 4 <= settings.expire_retain_last + space.EXPIRE_EVERY_BATCHES
+        day = instance.call("/stats/flights-per-interval", interval="day")
+        assert _total(day) == instance.rows_ingested  # data files survive metadata expiry
+        assert instance.call("/flights", limit=5)["response"]["count"] == 5
+        auth = {"Authorization": "Bearer test-only-demo-token"}
+        with TestClient(space.create_demo_app(instance)) as client:
+            frame = client.get("/demo/map", headers=auth).json()
+        assert frame["observations"]
+    finally:
+        instance.close()
+
+
 # ------------------------------------------------------------------ boundary: API only
 _ALLOWED_RTDP = {
     "rtdp.api.app",
     "rtdp.config",
     "rtdp.ingest",
+    "rtdp.maintenance",  # live-mode snapshot expiry (writer side, like rtdp.stream)
+    "rtdp.query",  # only load_bronze_table, the handle expiry runs on; reads stay on the API
     "rtdp.sources.base",
+    "rtdp.sources.opensky",
+    "rtdp.stream",
     "rtdp.telemetry",
     "rtdp.agent.runtime",
 }
@@ -142,7 +255,9 @@ def test_space_config_front_matter():
     assert config["sdk"] == "gradio" and config["app_file"] == "app.py"
     assert config["sdk_version"].strip('"') == "6.30.0"
     assert config["python_version"].strip('"') == "3.12.12"
-    assert "synthetic data only" in text.lower()
+    assert "synthetic data only by default" in text.lower()
+    assert config["short_description"].endswith("synthetic by default")
+    assert "RTDP_DEMO_DATA_MODE=opensky" in text
 
 
 def _locked_version(package: str) -> str:
@@ -171,3 +286,33 @@ def test_ui_builds_and_exposes_named_endpoints(backend):
     demo = space.build_ui(backend)
     names = {fn.api_name for fn in demo.fns.values() if fn.api_name}
     assert {"health", "livez", "snapshots", "dq", "counts", "flights"} <= names
+
+
+def test_launch_serves_demo_routes_and_ui_on_one_gradio_server(backend):
+    pytest.importorskip("gradio")
+    import socket
+    import urllib.error
+    import urllib.request
+
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
+    backend.settings.demo_service_token = SecretStr("t")
+    ui = space.launch(backend, host="127.0.0.1", port=port, prevent_thread_lock=True)
+
+    def get(path, token=None):
+        req = urllib.request.Request(f"http://127.0.0.1:{port}{path}")
+        if token:
+            req.add_header("Authorization", f"Bearer {token}")
+        try:
+            with urllib.request.urlopen(req, timeout=10) as response:
+                return response.status
+        except urllib.error.HTTPError as exc:
+            return exc.code
+
+    try:
+        assert get("/demo/status") == 401
+        assert get("/demo/status", "t") == 200
+        assert get("/") == 200
+    finally:
+        ui.close()

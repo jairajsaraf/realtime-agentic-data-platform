@@ -1,4 +1,5 @@
 import Workspace from "../components/Workspace";
+import PlatformGrid from "../components/PlatformGrid";
 export const dynamic = "force-dynamic";
 function dashboardUrl(value?: string) { try {
     const u = new URL(value ?? "");
@@ -7,4 +8,4 @@ function dashboardUrl(value?: string) { try {
 catch {
     return null;
 } }
-export default function Page() { return <Workspace embedUrl={dashboardUrl(process.env.RTDP_DATADOG_EMBED_URL)} publicUrl={dashboardUrl(process.env.RTDP_DATADOG_PUBLIC_URL)}/>; }
+export default function Page() { return <><Workspace embedUrl={dashboardUrl(process.env.RTDP_DATADOG_EMBED_URL)} publicUrl={dashboardUrl(process.env.RTDP_DATADOG_PUBLIC_URL)}/><PlatformGrid/></>; }

@@ -10,17 +10,25 @@
     "test": "playwright test"
   },
   "dependencies": {
+    "@tabler/icons-react": "^3.50.0",
+    "@ui-sdk/core": "^0.1.0-beta.1",
+    "@ui-sdk/react": "^0.1.0-beta.1",
+    "clsx": "^2.1.1",
     "leaflet": "1.9.4",
+    "motion": "^12.40.0",
     "next": "16.4.6",
     "react": "19.3.1",
-    "react-dom": "19.3.1"
+    "react-dom": "19.3.1",
+    "tailwind-merge": "^3.6.0"
   },
   "devDependencies": {
     "@playwright/test": "^1.58",
+    "@tailwindcss/postcss": "^4",
     "@types/leaflet": "^1.9",
     "@types/node": "^24",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "tailwindcss": "^4",
     "typescript": "^5"
   }
 }

@@ -535,12 +535,12 @@ Do these in order to fully stop the demo and its billing:
 
 ---
 
-## J. Hugging Face Space (synthetic-only demo)
+## J. Hugging Face Space (synthetic by default, optional live OpenSky)
 
 `deploy/hf-space/` holds a Gradio app that builds a throwaway `file://` warehouse (a dev/CI
 convenience only — not the target architecture), runs two synthetic ingests, and serves the real read
-routes in-process through `fastapi.testclient.TestClient`. It has no agent, no keys, no OpenSky, and no
-persistence. Its buttons call `/livez`, `/health`, `/snapshots`, `/stats/flights-per-interval`, and `/flights`, and
+routes in-process through `fastapi.testclient.TestClient`. It starts on synthetic data with no
+OpenSky access and no persistence; live mode (below) is opt-in. Its buttons call `/livez`, `/health`, `/snapshots`, `/stats/flights-per-interval`, and `/flights`, and
 show the JSON next to the path that was called; one more button shows the data-quality counts
 computed at ingest, labelled as not being an API endpoint. The ZeroGPU stub exists only to satisfy
 that hardware's startup check and is never called.
@@ -556,6 +556,17 @@ Deploy (owner actions in the Hugging Face and GitHub UIs; the job refuses to run
    `requirements.txt`, replaces the commit placeholder in `requirements.txt` with the deployed SHA,
    clones the Space, and pushes a normal (never forced) commit. The token reaches git through an
    environment-variable header, not a command line.
+
+Live mode: with `RTDP_DEMO_DATA_MODE=opensky` a daemon thread in the Space runs the `opensky-live`
+source every `RTDP_STREAM_INTERVAL_SECONDS` (default 60) into the same ephemeral `file://`
+warehouse; no remote read API is needed. Data resets on restart or sleep. Every 10 successful
+appends it expires old snapshots, keeping `expire_retain_last` (default 10). Required Space
+variables and secrets are listed by name in `deploy/hf-space/README.md`. Budget credits before
+enabling: a `/states/all` call costs 1 credit for a bounding box up to 25 sq deg, so one call a
+minute is 1,440 of a 4,000/day standard-user allowance (see OpenSky's REST API page). Put the bbox
+in `RTDP_OPENSKY_STATES_URL`. Do not enable live mode on a public Space until the OpenSky
+agreement or licence and public-display permission are in place. The app starts through Gradio's
+`launch(app_kwargs=...)`, as ZeroGPU hardware requires.
 
 Local check without Hugging Face: the tests in `tests/test_hf_space_app.py` and
 `tests/test_hf_space_deploy.py` run the app backend and the deploy script against a local bare
@@ -1140,13 +1151,15 @@ HTTP failures indicate transport/service failures, not answer correctness.
 
 ### Conditional real-data activation
 
-`RTDP_DEMO_DATA_MODE=opensky` skips synthetic bootstrap and consumes the fixed
-configured `RTDP_AGENT_API_URL`. Before enabling it, verify the applicable written
-OpenSky agreement, public-display permission, quota, and a separately approved
-ingestion deployment. Credentials alone do not establish those permissions.
-No OpenSky call is performed by connecting the map. If a window exceeds the
-bounded read cap, display sampled historical observations without current-fleet
-claims. Source timestamps determine freshness, not browser refresh time.
+`RTDP_DEMO_DATA_MODE=opensky` skips synthetic bootstrap and runs the live ingest
+thread inside the Space (section J), serving an ephemeral local warehouse that resets
+on restart or sleep. Set `RTDP_OPENSKY_CLIENT_ID`/`RTDP_OPENSKY_CLIENT_SECRET`, a
+bbox-limited `RTDP_OPENSKY_STATES_URL` and `RTDP_STREAM_INTERVAL_SECONDS` as Space
+settings. Before enabling it publicly, verify the OpenSky agreement or licence,
+public-display permission and quota. Credentials alone do not establish those
+permissions. If a window exceeds the bounded read cap, display sampled
+observations without current-fleet claims. Source timestamps determine freshness,
+not browser refresh time.
 
 ### Release checks
 
@@ -1165,7 +1178,13 @@ HTTPS (HTTP is allowed only for loopback development). The shared service token 
 match the Hugging Face demo's Settings value.
 
 Vercel's project root is `frontend/`. Deployment and real secrets require separate
-approval. The public default is synthetic data; map interaction never starts ingestion.
+approval. Map interaction never starts ingestion; the data mode is set on the Space.
+Project environment variables: `RTDP_DEMO_BACKEND_URL` (the Space origin),
+`RTDP_DEMO_SERVICE_TOKEN` (same value as the Space's), `RTDP_WORKSPACE_ORIGIN`, and
+optionally `RTDP_DATADOG_EMBED_URL` / `RTDP_DATADOG_PUBLIC_URL`. Add a WAF rate-limit rule
+on the request path `/api/ask` (10 requests per 60 s per IP, action 429); Vercel's Hobby plan
+allows one such rule per project, fixed-window, counted per region
+(<https://vercel.com/docs/vercel-firewall/vercel-waf/rate-limiting>).
 
 Optional `RTDP_DATADOG_EMBED_URL` and `RTDP_DATADOG_PUBLIC_URL` must be reviewed HTTPS
 Datadog URLs. The public link is separate from a referrer-restricted embed. The dashboard

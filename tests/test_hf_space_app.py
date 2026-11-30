@@ -255,7 +255,9 @@ def test_space_config_front_matter():
     assert config["sdk"] == "gradio" and config["app_file"] == "app.py"
     assert config["sdk_version"].strip('"') == "6.30.0"
     assert config["python_version"].strip('"') == "3.12.12"
-    assert "synthetic data only" in text.lower()
+    assert "synthetic data only by default" in text.lower()
+    assert config["short_description"].endswith("synthetic by default")
+    assert "RTDP_DEMO_DATA_MODE=opensky" in text
 
 
 def _locked_version(package: str) -> str:

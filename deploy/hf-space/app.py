@@ -257,11 +257,20 @@ def build_ui(backend: Backend):
     def dq() -> tuple[str, dict]:
         return show(backend.dq_summary())
 
-    with gr.Blocks(title="rtdp read API demo (synthetic data)") as demo:
+    live = backend.settings.demo_data_mode == "opensky"
+    mode_copy = (
+        "**Live OpenSky data.** A background thread appends the latest aircraft states to an "
+        "Apache Iceberg table in this Space's local, ephemeral warehouse; data resets when "
+        "the Space restarts or sleeps."
+        if live
+        else "**Synthetic data only.** Two coherent synthetic batches were ingested into an "
+        "Apache Iceberg table when this Space started."
+    )
+    title = "live OpenSky data" if live else "synthetic data"
+    with gr.Blocks(title=f"rtdp read API demo ({title})") as demo:
         gr.Markdown(
             "# rtdp read API demo\n"
-            "**Synthetic data only.** Two coherent synthetic batches were ingested into an "
-            "Apache Iceberg table when this Space started. Each button calls one read-only "
+            f"{mode_copy} Each button calls one read-only "
             "endpoint of the real FastAPI app, in-process. The agent uses authenticated "
             "demo transport, and "
             "nothing on this page writes data. The warehouse lives on a local `file://` path, "

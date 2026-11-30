@@ -1,7 +1,9 @@
 """No-network checks of authenticated demo transport and shared synthetic data."""
 
 import importlib.util
+import json
 import sys
+import threading
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import SimpleNamespace
@@ -89,6 +91,28 @@ def test_map_reuses_shared_frame(client, backend):
         second = client.get("/demo/map", headers=AUTH)
     assert first.json() == second.json()
     assert call.call_count == 2  # one metadata read and one complete observations page
+
+
+def get_map_while_locked(client, lock):
+    """GET /demo/map while a concurrent refresh holds ``lock``; a blocking wait fails in 5 s."""
+    responses = []
+    with lock:
+        worker = threading.Thread(
+            target=lambda: responses.append(client.get("/demo/map", headers=AUTH)), daemon=True
+        )
+        worker.start()
+        worker.join(5)
+        assert not worker.is_alive(), "map request blocked on the refresh lock"
+    return responses[0]
+
+
+def test_warm_cache_is_served_while_a_refresh_holds_the_lock(backend):
+    app = space.create_demo_app(backend)
+    endpoint = next(r.endpoint for r in app.routes if getattr(r, "path", "") == "/demo/map")
+    cells = dict(zip(endpoint.__code__.co_freevars, endpoint.__closure__, strict=True))
+    with TestClient(app) as client:
+        assert client.get("/demo/map", headers=AUTH).status_code == 200
+        assert get_map_while_locked(client, cells["cache_lock"].cell_contents).status_code == 200
 
 
 def test_ask_preserves_exact_ids_and_enforces_admission(backend):
@@ -215,3 +239,114 @@ def test_wrapped_transport_timeout_is_recognized():
     wrapper.__cause__ = cause
     assert space.is_model_timeout(wrapper)
     assert not space.is_model_timeout(RuntimeError("ordinary provider failure"))
+
+
+def test_auth_precedes_body_parsing(client):
+    assert client.post("/demo/ask", content=b"{}").status_code == 401
+    assert client.post("/demo/ask", content=b"x" * 17000, headers=AUTH).status_code == 413
+
+
+def test_refresh_failure_is_cached(backend):
+    with patch.object(backend, "call", side_effect=RuntimeError("private-host")) as call:
+        with TestClient(space.create_demo_app(backend)) as client:
+            assert client.get("/demo/map", headers=AUTH).status_code == 503
+            assert client.get("/demo/map", headers=AUTH).status_code == 503
+            assert call.call_count == 1
+
+
+def test_hourly_budget_survives_origin_independent_requests(backend):
+    now = [0.0]
+    with TestClient(
+        space.create_demo_app(backend, answer=lambda *a, **kw: Result(), clock=lambda: now[0])
+    ) as client:
+        for _ in range(60):
+            assert (
+                client.post("/demo/ask", headers=AUTH, json={"question": "count"}).status_code
+                == 200
+            )
+            now[0] += 11
+        response = client.post("/demo/ask", headers=AUTH, json={"question": "count"})
+        assert response.status_code == 429
+        assert response.json()["detail"]["code"] == "quota"
+        now[0] = 4000
+        assert client.post("/demo/ask", headers=AUTH, json={"question": "count"}).status_code == 200
+
+
+def test_expired_frame_is_served_while_a_refresh_holds_the_lock(backend):
+    now = [1000.0]
+    app = space.create_demo_app(backend, clock=lambda: now[0])
+    endpoint = next(r.endpoint for r in app.routes if getattr(r, "path", "") == "/demo/map")
+    lock = dict(zip(endpoint.__code__.co_freevars, endpoint.__closure__, strict=True))["cache_lock"]
+    with TestClient(app) as client:
+        cold = get_map_while_locked(client, lock.cell_contents)
+        assert (cold.status_code, cold.json()["detail"]["code"]) == (503, "refresh_busy")
+        frame = client.get("/demo/map", headers=AUTH).json()
+        now[0] += 31
+        stale = get_map_while_locked(client, lock.cell_contents)
+        assert stale.status_code == 200
+        assert stale.json() == frame
+
+
+def test_expired_frame_is_served_during_the_refresh_failure_window(backend):
+    now = [1000.0]
+    with TestClient(space.create_demo_app(backend, clock=lambda: now[0])) as client:
+        frame = client.get("/demo/map", headers=AUTH).json()
+        now[0] += 31
+        with patch.object(backend, "call", side_effect=RuntimeError("private-host")) as call:
+            assert client.get("/demo/map", headers=AUTH).status_code == 503
+            held = client.get("/demo/map", headers=AUTH)
+        assert (held.status_code, held.json()) == (200, frame)
+        assert call.call_count == 1
+
+
+def test_errors_are_kept_while_read_api_origin_and_url_userinfo_are_redacted(backend):
+    original = backend.settings
+    backend.settings = original.model_copy(
+        update={"agent_api_url": "https://reader:private-pass@read.example/api"}
+    )
+
+    def answer(*args, **kwargs):
+        kwargs["on_event"]("tool_result", {"error": "HTTP 422: invalid bbox"})
+        kwargs["on_event"](
+            "tool_result",
+            {
+                "error": "request failed: ConnectError https://reader:private-pass@read.example/api/flights"
+            },
+        )
+        return Result(
+            answer="See https://read.example/health and https://u:private-pass@other.example/x",
+            complete=False,
+            error="max_turns exhausted",
+        )
+
+    try:
+        with TestClient(space.create_demo_app(backend, answer=answer)) as client:
+            response = client.post("/demo/ask", headers=AUTH, json={"question": "count"})
+    finally:
+        backend.settings = original
+    data = response.json()
+    assert data["error"] == "max_turns exhausted"
+    assert data["tool_events"][0]["data"]["error"] == "HTTP 422: invalid bbox"
+    assert (
+        data["tool_events"][1]["data"]["error"]
+        == "request failed: ConnectError [read API]/api/flights"
+    )
+    assert data["answer"] == "See [read API]/health and https://other.example/x"
+    assert "private-pass" not in response.text and "read.example" not in response.text
+
+
+@pytest.mark.parametrize(
+    ("error", "code"),
+    [
+        (ValueError({"message": "provider error body"}), "provider_error"),
+        (json.JSONDecodeError("Expecting value", "<html>", 0), "provider_error"),
+        (ImportError("langchain_openai"), "internal_error"),
+    ],
+)
+def test_provider_side_value_errors_are_not_internal(backend, error, code):
+    def answer(*args, **kwargs):
+        raise error
+
+    with TestClient(space.create_demo_app(backend, answer=answer)) as client:
+        response = client.post("/demo/ask", headers=AUTH, json={"question": "count"})
+    assert (response.status_code, response.json()["detail"]["code"]) == (502, code)

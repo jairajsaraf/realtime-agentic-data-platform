@@ -573,3 +573,11 @@ def test_tool_result_equivalent_spans_on_vs_off(monkeypatch):
 
     assert off == on  # dataclass equality over every field
     assert [sp.name for sp in exporter.get_finished_spans()] == ["rtdp.agent.tool_call"]
+
+
+def test_empty_export_headers_are_unset():
+    from rtdp.config import Settings
+
+    assert (
+        Settings(_env_file=None, otel_exporter_otlp_headers="").otel_exporter_otlp_headers is None
+    )

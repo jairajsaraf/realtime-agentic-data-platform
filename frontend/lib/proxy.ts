@@ -13,6 +13,23 @@ export function problem(status: number, message = messages[status] ?? "The reque
   });
 }
 
+export async function boundedText(response: Response | Request, limit: number) {
+  const reader = response.body?.getReader();
+  if (!reader) return "";
+  const chunks: Uint8Array[] = []; let total = 0;
+  try {
+    while (true) {
+      const {value, done} = await reader.read(); if (done) break;
+      total += value.byteLength;
+      if (total > limit) { await reader.cancel(); throw new Error("body_limit"); }
+      chunks.push(value);
+    }
+  } finally { reader.releaseLock(); }
+  const bytes = new Uint8Array(total); let offset = 0;
+  for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.length; }
+  return new TextDecoder().decode(bytes);
+}
+
 export async function proxy(path: "status" | "map" | "ask", body?: { question: string }) {
   let base: URL;
   try {
@@ -43,12 +60,26 @@ export async function proxy(path: "status" | "map" | "ask", body?: { question: s
       signal: AbortSignal.timeout(240000),
     });
     if (!upstream.ok) {
+      const safeErrors: Record<string, string> = {
+        unconfigured: "Agent model or demo access is not configured.",
+        busy: "The agent is busy. Try again shortly.",
+        cooldown: "Wait before asking another question.",
+        quota: "The demo hourly request budget is exhausted.",
+        refresh_busy: "A map refresh is already in progress. Try again shortly.",
+        invalid_question: "Enter a question of at most 2,000 characters.",
+        timeout: "The model request timed out.",
+      };
+      try {
+        const body = JSON.parse(await boundedText(upstream, 16000));
+        if (Object.hasOwn(safeErrors, body.detail?.code)) return problem(upstream.status, safeErrors[body.detail.code]);
+      } catch { /* Gateway responses may not be JSON. */ }
       return problem([401, 429, 503, 502, 504].includes(upstream.status) ? upstream.status : 502);
     }
     if (Number(upstream.headers.get("content-length") ?? 0) > 4000000) return problem(502);
-    const text = await upstream.text();
+    const text = await boundedText(upstream, 4000000);
     if (text.length > 4000000) return problem(502);
-    return Response.json(JSON.parse(text), { headers: { "Cache-Control": "no-store" } });
+    JSON.parse(text); // reject non-JSON; forward the exact text so 64-bit numbers keep every digit
+    return new Response(text, { headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
   } catch (error) {
     const timeout = error instanceof Error && ["TimeoutError", "AbortError"].includes(error.name);
     return problem(timeout ? 504 : 502);

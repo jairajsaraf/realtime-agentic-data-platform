@@ -45,7 +45,9 @@ export function trail(rows: Observation[]): Position[][] {
   const groups = new Map<number, Observation[]>();
   for (const row of sorted) {
     const time = row.time_position ?? row.last_contact;
-    groups.set(time, [...(groups.get(time) ?? []), row]);
+    const group = groups.get(time) ?? [];
+    group.push(row);
+    groups.set(time, group);
   }
 
   const segments: Position[][] = [];
@@ -76,10 +78,12 @@ export function trail(rows: Observation[]): Position[][] {
   return segments;
 }
 
-export function deriveAircraft(frame: MapFrame, now = Date.now()) {
+export function deriveAircraft(frame: MapFrame, now = Date.now(), selected: string | null = null) {
   const groups = new Map<string, Observation[]>();
   for (const observation of frame.observations) {
-    groups.set(observation.icao24, [...(groups.get(observation.icao24) ?? []), observation]);
+    const group = groups.get(observation.icao24) ?? [];
+    group.push(observation);
+    groups.set(observation.icao24, group);
   }
 
   const aircraft: Aircraft[] = [];
@@ -96,11 +100,13 @@ export function deriveAircraft(frame: MapFrame, now = Date.now()) {
     if (frame.mode === "synthetic" || frame.partial) freshness = "historical";
     else if (age === null || age < 0) freshness = "unknown";
     else freshness = age > 60 ? "stale" : "recent";
-    aircraft.push({ observation, segments: trail(rows), freshness });
+    aircraft.push({ observation, segments: [], freshness });
   }
 
   aircraft.sort((a, b) => order(b.observation, a.observation)
     || a.observation.icao24.localeCompare(b.observation.icao24));
+  const chosen = aircraft.slice(0, 200).find(a => a.observation.icao24 === selected) ?? aircraft[0];
+  if (chosen) chosen.segments = trail(groups.get(chosen.observation.icao24)!);
   return {
     aircraft: aircraft.slice(0, 200),
     markerLimited: aircraft.length > 200,

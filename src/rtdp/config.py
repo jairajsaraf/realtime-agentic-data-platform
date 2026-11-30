@@ -113,6 +113,11 @@ class Settings(BaseSettings):
     log_level: str = "INFO"
 
     # --- derived values ---
+    @field_validator("otel_exporter_otlp_headers", mode="before")
+    @classmethod
+    def empty_otlp_headers(cls, value: object) -> object:
+        return None if value == "" else value
+
     @field_validator("otel_exporter_otlp_headers")
     @classmethod
     def validate_otlp_headers(cls, value: SecretStr | None) -> SecretStr | None:

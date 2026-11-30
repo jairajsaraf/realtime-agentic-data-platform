@@ -10,3 +10,72 @@ test("unknown position time and future times never claim freshness", () => { for
     expect(deriveAircraft(frame([row({ time_position, true_track: null })], { mode: "opensky" }), 200000).aircraft[0].freshness).toBe("unknown"); });
 test("invalid intermediate samples break the trail instead of bridging", () => { expect(trail([row(), row({ time_position: 110, latitude: null }), row({ time_position: 120, longitude: 3 })])).toEqual([]); expect(deriveAircraft(frame([row({ latitude: 999 })])).aircraft).toEqual([]); });
 test("newest row tie-breaks use event time then ingest time", () => { const newer = row({ event_time: new Date(150000).toISOString(), longitude: 2 }); expect(deriveAircraft(frame([newer, row()])).aircraft[0].observation.longitude).toBe(2); const conflict = row({ longitude: 3 }); expect(deriveAircraft(frame([row(), conflict])).aircraft).toEqual([]); });
+
+test('proxy transport guards and bounded byte reads', async () => {
+  const {proxy, boundedText} = await import('../lib/proxy');
+  const oldFetch = globalThis.fetch;
+  const oldUrl = process.env.RTDP_DEMO_BACKEND_URL, oldToken = process.env.RTDP_DEMO_SERVICE_TOKEN;
+  process.env.RTDP_DEMO_BACKEND_URL = 'https://backend.example'; process.env.RTDP_DEMO_SERVICE_TOKEN = 'test-only';
+  try {
+    globalThis.fetch = async (url, init) => {
+      expect(String(url)).toBe('https://backend.example/demo/map');
+      expect((init?.headers as Record<string,string>).Authorization).toBe('Bearer test-only');
+      expect(init?.redirect).toBe('error');
+      return new Response('{"tool_events":[{"data":{"snapshot_id":9007199254740993}}]}', {headers: {'Content-Type': 'application/json'}});
+    };
+    expect(await (await proxy('map')).text()).toContain('"snapshot_id":9007199254740993');
+    await expect(boundedText(new Response('ééé'), 5)).rejects.toThrow('body_limit');
+    process.env.RTDP_DEMO_BACKEND_URL = 'https://user:secret@backend.example';
+    expect((await proxy('map')).status).toBe(503);
+  } finally {
+    globalThis.fetch = oldFetch;
+    if (oldUrl === undefined) delete process.env.RTDP_DEMO_BACKEND_URL; else process.env.RTDP_DEMO_BACKEND_URL = oldUrl;
+    if (oldToken === undefined) delete process.env.RTDP_DEMO_SERVICE_TOKEN; else process.env.RTDP_DEMO_SERVICE_TOKEN = oldToken;
+  }
+});
+
+test('ask route requires Origin and rejects chunked oversize bodies', async () => {
+  const {POST} = await import('../app/api/ask/route');
+  const ask = (headers: Record<string, string>, body: BodyInit) => POST(new Request('http://127.0.0.1:3000/api/ask', {method: 'POST', headers: {host: '127.0.0.1:3000', ...headers}, body, duplex: 'half'} as RequestInit));
+  expect((await ask({}, JSON.stringify({question: 'hello'}))).status).toBe(403);
+  const chunk = new TextEncoder().encode('é'.repeat(2500)); // 5000 bytes but 2500 characters
+  const chunked = new ReadableStream({start(c) { for (let i = 0; i < 4; i++) c.enqueue(chunk); c.close(); }});
+  expect((await ask({origin: 'http://127.0.0.1:3000'}, chunked)).status).toBe(413);
+});
+
+test('proxy keeps a busy map refresh distinct from an unavailable backend', async () => {
+  const {proxy} = await import('../lib/proxy');
+  const oldFetch = globalThis.fetch;
+  process.env.RTDP_DEMO_BACKEND_URL = 'https://backend.example'; process.env.RTDP_DEMO_SERVICE_TOKEN = 'test-only';
+  try {
+    for (const [code, message] of [['refresh_busy', /in progress/], ['constructor', /starting or unavailable/]] as const) {
+      globalThis.fetch = async () => Response.json({detail: {code}}, {status: 503});
+      expect((await (await proxy('map')).json()).detail.message).toMatch(message);
+    }
+  } finally {
+    globalThis.fetch = oldFetch; delete process.env.RTDP_DEMO_BACKEND_URL; delete process.env.RTDP_DEMO_SERVICE_TOKEN;
+  }
+});
+
+test('production ask route fails closed without a configured workspace origin', async () => {
+  const {POST} = await import('../app/api/ask/route');
+  const env = process.env as Record<string, string | undefined>;
+  const old = {mode: env.NODE_ENV, origin: env.RTDP_WORKSPACE_ORIGIN};
+  const set = (key: string, value: string | undefined) => { if (value === undefined) delete env[key]; else env[key] = value; };
+  const ask = () => POST(new Request('http://127.0.0.1:3000/api/ask', {method: 'POST', headers: {host: '127.0.0.1:3000', origin: 'http://127.0.0.1:3000'}, body: JSON.stringify({question: ' '})}));
+  try {
+    env.NODE_ENV = 'production';
+    for (const value of [undefined, '', '  ']) {
+      set('RTDP_WORKSPACE_ORIGIN', value);
+      const response = await ask();
+      expect(response.status).toBe(403);
+      expect(await response.text()).not.toMatch(/RTDP_|NODE_ENV|undefined/);
+    }
+    set('RTDP_WORKSPACE_ORIGIN', 'http://127.0.0.1:3000');
+    expect((await ask()).status).toBe(400); // past the origin check; the blank question is rejected
+    set('RTDP_WORKSPACE_ORIGIN', undefined);
+    for (const mode of ['development', 'test']) { env.NODE_ENV = mode; expect((await ask()).status).toBe(400); }
+  } finally {
+    set('NODE_ENV', old.mode); set('RTDP_WORKSPACE_ORIGIN', old.origin);
+  }
+});

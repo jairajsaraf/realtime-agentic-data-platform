@@ -5,15 +5,19 @@ from __future__ import annotations
 import gc
 import hmac
 import importlib.util
+import logging
 import math
+import re
 import shutil
 import tempfile
 import threading
 import time
+from collections import deque
 from dataclasses import asdict, is_dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 from fastapi import FastAPI, HTTPException, Request
 from pydantic import BaseModel, Field
@@ -58,7 +62,7 @@ class Backend:
 
             if not self.settings.agent_api_url:
                 raise ValueError("Real mode requires an explicitly configured read API URL")
-            self._client = httpx.Client(timeout=30)
+            self._client = httpx.Client(timeout=5)
         else:
             from fastapi.testclient import TestClient
 
@@ -97,6 +101,8 @@ class Backend:
             self._client.__enter__()
 
     def get(self, url: str, **kwargs):
+        if self.settings.demo_data_mode != "synthetic":
+            return self._client.get(url, **kwargs)
         with self._lock:
             return self._client.get(url, **kwargs)
 
@@ -316,6 +322,8 @@ def create_demo_app(backend: Backend, *, answer=None, clock=time.monotonic) -> F
     cache_lock = threading.Lock()
     last_started = [float("-inf")]
     cached = [None, float("-inf")]
+    failed_refresh = [float("-inf")]
+    recent_runs = deque()
 
     def fail(status, code, message):
         raise HTTPException(status, detail={"code": code, "message": message})
@@ -335,7 +343,56 @@ def create_demo_app(backend: Backend, *, answer=None, clock=time.monotonic) -> F
             backend.settings.agent_base_url
             and backend.settings.agent_model
             and importlib.util.find_spec("langchain")
+            and importlib.util.find_spec("langchain_openai")
         )
+
+    class DemoGuard:
+        """Authenticate /demo/* before reading any body; cap and replay POST bodies.
+
+        Plain ASGI so the buffered body reaches the route through ``receive`` rather than
+        Starlette's private request attributes.
+        """
+
+        def __init__(self, inner):
+            self.inner = inner
+
+        async def __call__(self, scope, receive, send):
+            from fastapi.responses import JSONResponse
+
+            if scope["type"] != "http" or not scope["path"].startswith("/demo/"):
+                return await self.inner(scope, receive, send)
+            try:
+                authorize(Request(scope))
+            except HTTPException as exc:
+                response = JSONResponse({"detail": exc.detail}, status_code=exc.status_code)
+                return await response(scope, receive, send)
+            if scope["method"] == "POST":
+                body = bytearray()
+                more = True
+                while more:
+                    message = await receive()
+                    if message["type"] == "http.disconnect":
+                        return
+                    body.extend(message.get("body", b""))
+                    more = message.get("more_body", False)
+                    if len(body) > 16000:
+                        response = JSONResponse(
+                            {"detail": {"code": "too_large", "message": "Question is too large."}},
+                            status_code=413,
+                        )
+                        return await response(scope, receive, send)
+                replayed = [False]
+                upstream = receive
+
+                async def receive():
+                    if replayed[0]:
+                        return await upstream()
+                    replayed[0] = True
+                    return {"type": "http.request", "body": bytes(body), "more_body": False}
+
+            await self.inner(scope, receive, send)
+
+    app.add_middleware(DemoGuard)
 
     @app.get("/demo/status")
     def status(request: Request):
@@ -344,7 +401,8 @@ def create_demo_app(backend: Backend, *, answer=None, clock=time.monotonic) -> F
 
         try:
             ready = backend.call("/health")["status"] == 200
-        except Exception:
+        except Exception as exc:
+            logging.getLogger(__name__).error("demo readiness failure: %s", type(exc).__name__)
             ready = False
         result = {
             "status": "ready" if ready else "unavailable",
@@ -359,7 +417,18 @@ def create_demo_app(backend: Backend, *, answer=None, clock=time.monotonic) -> F
     @app.get("/demo/map")
     def map_frame(request: Request):
         authorize(request)
-        with cache_lock:
+        frame, cached_at = cached
+        if frame is not None and clock() - cached_at < 30:
+            return frame
+        if clock() - failed_refresh[0] < 30:
+            if frame is not None:
+                return frame
+            fail(503, "unavailable", "Map refresh is temporarily unavailable.")
+        if not cache_lock.acquire(blocking=False):
+            if frame is not None:
+                return frame
+            fail(503, "refresh_busy", "Map refresh is already in progress.")
+        try:
             if cached[0] is not None and clock() - cached[1] < 30:
                 return cached[0]
             try:
@@ -427,9 +496,14 @@ def create_demo_app(backend: Backend, *, answer=None, clock=time.monotonic) -> F
                 cached[:] = [frame, clock()]
                 return frame
             except HTTPException:
+                failed_refresh[0] = clock()
                 raise
-            except Exception:
+            except Exception as exc:
+                failed_refresh[0] = clock()
+                logging.getLogger(__name__).error("demo map failure: %s", type(exc).__name__)
                 fail(503, "unavailable", "Read API is unavailable.")
+        finally:
+            cache_lock.release()
 
     @app.post("/demo/ask")
     def ask(request: Request, body: Question):
@@ -444,6 +518,11 @@ def create_demo_app(backend: Backend, *, answer=None, clock=time.monotonic) -> F
         try:
             if clock() - last_started[0] < 10:
                 fail(429, "cooldown", "Wait before asking another question.")
+            while recent_runs and clock() - recent_runs[0] >= 3600:
+                recent_runs.popleft()
+            if len(recent_runs) >= 60:
+                fail(429, "quota", "The demo hourly request budget is exhausted.")
+            recent_runs.append(clock())
             last_started[0] = clock()
             settings = backend.settings.model_copy(
                 update={
@@ -472,15 +551,40 @@ def create_demo_app(backend: Backend, *, answer=None, clock=time.monotonic) -> F
                     trace.set_attribute("complete", result.complete)
                     output = browser_value(result)
                     output["tool_events"] = events
-                    return output
+
+                    userinfo = re.compile(r"(?<=://)[^/\s@]+@")
+                    read_api = urlsplit(userinfo.sub("", backend.settings.agent_api_base_url))
+                    read_api_origin = f"{read_api.scheme}://{read_api.netloc}"
+
+                    def sanitize(value):
+                        if isinstance(value, dict):
+                            return {key: sanitize(item) for key, item in value.items()}
+                        if isinstance(value, list):
+                            return [sanitize(item) for item in value]
+                        if isinstance(value, str):
+                            return userinfo.sub("", value).replace(read_api_origin, "[read API]")
+                        return value
+
+                    return sanitize(output)
                 except Exception as exc:
+                    logging.getLogger(__name__).error("demo agent failure: %s", type(exc).__name__)
                     timeout = is_model_timeout(exc)
+                    internal = isinstance(exc, (ImportError, TypeError, AttributeError))
                     trace.set_attribute(
-                        "error_category", "timeout" if timeout else "provider_error"
+                        "error_category",
+                        "timeout"
+                        if timeout
+                        else "internal_error"
+                        if internal
+                        else "provider_error",
                     )
                     failure = (
                         504 if timeout else 502,
-                        "timeout" if timeout else "provider_error",
+                        "timeout"
+                        if timeout
+                        else "internal_error"
+                        if internal
+                        else "provider_error",
                         "The model request timed out." if timeout else "The model request failed.",
                     )
             if failure is not None:

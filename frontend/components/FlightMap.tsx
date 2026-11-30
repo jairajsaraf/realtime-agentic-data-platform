@@ -61,11 +61,12 @@ export default function FlightMap({ aircraft, selected, exploring, onSelect, onF
             ])), { padding: [80, 80], maxZoom: 7 });
             fitted.current = true;
         }
-        if (exploring && selected) {
-            const a = aircraft.find(a => a.observation.icao24 === selected);
-            if (a)
-                m.panTo([a.observation.latitude!, a.observation.longitude!], { animate: false });
-        }
     }, [aircraft, selected, exploring, onSelect]);
+    // Keyed on the selection only: adding aircraft would snap the map back on every 15 s refresh.
+    useEffect(() => {
+        const o = aircraft.find(a => a.observation.icao24 === selected)?.observation;
+        if (exploring && o)
+            map.current?.panTo([o.latitude!, o.longitude!], { animate: false });
+    }, [selected]);
     return <div ref={root} className="flight-map" aria-label="Aircraft observation map" role="region"/>;
 }

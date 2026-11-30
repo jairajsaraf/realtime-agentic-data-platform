@@ -49,37 +49,31 @@ LATEST = "latest"
 class Backend:
     """The throwaway warehouse plus the in-process read API, with a lock around every call."""
 
-    def __init__(self, workdir: Path | None = None, *, settings=None) -> None:
+    def __init__(self, workdir: Path | None = None, *, settings=None, source=None) -> None:
+        """``source`` overrides the live OpenSky source in opensky mode (tests inject a stub)."""
+        from fastapi.testclient import TestClient
+
+        from rtdp.api.app import create_app
         from rtdp.config import Settings, StorageBackend
+        from rtdp.ingest import run_ingest
+        from rtdp.sources.base import PrefetchedSource, RawBatch
 
         self.settings = settings or Settings(_env_file=None)
         self._lock = threading.Lock()
+        self._stop = threading.Event()
+        self._ingest_thread = None
         self.ingest_summary = []
-        self.workdir = None
-        self._remote = self.settings.demo_data_mode == "opensky"
-        if self._remote:
-            import httpx
-
-            if not self.settings.agent_api_url:
-                raise ValueError("Real mode requires an explicitly configured read API URL")
-            self._client = httpx.Client(timeout=5)
-        else:
-            from fastapi.testclient import TestClient
-
-            from rtdp.api.app import create_app
-            from rtdp.ingest import run_ingest
-            from rtdp.sources.base import PrefetchedSource, RawBatch
-
-            self.workdir = (
-                Path(workdir) if workdir else Path(tempfile.mkdtemp(prefix="rtdp-space-"))
-            )
-            self.settings = self.settings.model_copy(
-                update={
-                    "storage_backend": StorageBackend.FILE,
-                    "local_warehouse_dir": self.workdir / "warehouse",
-                    "catalog_db_path": self.workdir / "warehouse" / "catalog.db",
-                }
-            )
+        self.rows_ingested = 0
+        self.workdir = Path(workdir) if workdir else Path(tempfile.mkdtemp(prefix="rtdp-space-"))
+        self.settings = self.settings.model_copy(
+            update={
+                "storage_backend": StorageBackend.FILE,
+                "local_warehouse_dir": self.workdir / "warehouse",
+                "catalog_db_path": self.workdir / "warehouse" / "catalog.db",
+            }
+        )
+        live = self.settings.demo_data_mode == "opensky"
+        if not live:
             records = fixture_records()
             for number, batch in enumerate((records[:75], records[75:]), 1):
                 result = run_ingest(
@@ -97,20 +91,73 @@ class Backend:
                         "dq_warning_cases": result.dq.n_warnings,
                     }
                 )
-            self._client = TestClient(create_app(self.settings))
-            self._client.__enter__()
+        self._client = TestClient(create_app(self.settings))
+        # Enter first: the app's startup builds the catalog tables, so the writer never races it.
+        self._client.__enter__()
+        if live:
+            if source is None:
+                from rtdp.sources.opensky import OpenSkyLiveSource
+
+                source = OpenSkyLiveSource(self.settings)
+            self._ingest_thread = threading.Thread(
+                target=self._ingest_forever, args=(source,), name="rtdp-ingest", daemon=True
+            )
+            self._ingest_thread.start()
+
+    def _ingest_forever(self, source) -> None:
+        """Poll ``source`` with the stream loop until ``close()``.
+
+        ponytail: appends are not serialized with reads. Iceberg commits swap the metadata
+        pointer atomically after the files are written, every request reloads the table, and
+        the map pins one snapshot; what's left is a SQLite busy window that surfaces as a
+        transient 503 read or a failed tick that run_stream retries with backoff. Add a
+        write-side lock only if those show up in logs.
+        """
+        from rtdp.stream import run_stream
+
+        log = logging.getLogger(__name__)
+
+        def sleep(seconds: float) -> None:
+            if self._stop.wait(seconds):
+                raise KeyboardInterrupt  # run_stream's clean-exit path
+
+        def on_batch(index: int, result) -> None:
+            self.ingest_summary.append(
+                {
+                    "batch": index + 1,
+                    "source": source.name,
+                    "rows_in_batch": result.dq.n_rows,
+                    "rows_written": result.rows_written,
+                    "dq_failure_cases": result.dq.n_failures,
+                    "dq_warning_cases": result.dq.n_warnings,
+                }
+            )
+            self.rows_ingested += result.rows_written
+            del self.ingest_summary[:-50]  # keep the DQ panel to recent batches
+
+        def on_error(index: int, exc: Exception) -> None:
+            log.error("live ingest poll %d failed: %s", index, type(exc).__name__)
+
+        try:
+            run_stream(
+                self.settings,
+                source,
+                interval_seconds=self.settings.stream_interval_seconds,
+                sleep=sleep,
+                on_batch=on_batch,
+                on_error=on_error,
+            )
+        except Exception as exc:
+            log.error("live ingest stopped: %s", type(exc).__name__)
 
     def get(self, url: str, **kwargs):
-        if self.settings.demo_data_mode != "synthetic":
-            return self._client.get(url, **kwargs)
         with self._lock:
             return self._client.get(url, **kwargs)
 
     def call(self, path: str, **params: Any) -> dict:
         """One read-only GET through the real routes. Returns the endpoint called and the reply."""
         clean = {k: v for k, v in params.items() if v is not None}
-        base = self.settings.agent_api_base_url if self._remote else ""
-        resp = self.get(base + path, params=clean)
+        resp = self.get(path, params=clean)
         url = resp.request.url
         endpoint = f"GET {url.path}" + (f"?{url.query.decode()}" if url.query else "")
         try:
@@ -129,20 +176,23 @@ class Backend:
             "endpoint": "computed at ingest (not an API endpoint)",
             "status": None,
             "response": {
-                "note": "Stage 1 data-quality gate results for the two startup batches",
+                "note": "Stage 1 data-quality gate results for the two startup batches"
+                if self._ingest_thread is None
+                else "Stage 1 data-quality gate results for recent live batches",
                 "batches": self.ingest_summary,
             },
         }
 
     def close(self) -> None:
+        self._stop.set()
+        if self._ingest_thread is not None:
+            # A poll in flight finishes first (OpenSky requests time out after 30 s).
+            self._ingest_thread.join(timeout=60)
         client, self._client = self._client, None
         if client is None:  # already closed
             return
         try:
-            if self._remote:
-                client.close()
-            else:
-                client.__exit__(None, None, None)
+            client.__exit__(None, None, None)
         finally:
             # Drop the last reference to the app (and its cached catalog) so collection closes
             # SQLite's handle; Windows cannot delete an open file.
@@ -410,6 +460,10 @@ def create_demo_app(backend: Backend, *, answer=None, clock=time.monotonic) -> F
             "model_configured": model_configured(),
             "busy": admission.locked(),
         }
+        if backend.settings.demo_data_mode == "opensky":
+            batches = backend.ingest_summary[-1:]
+            result["source"] = batches[0]["source"] if batches else None
+            result["rows_ingested"] = backend.rows_ingested
         if not ready:
             result["detail"] = {"code": "unavailable", "message": "Read API is unavailable."}
         return JSONResponse(result, status_code=200 if ready else 503)

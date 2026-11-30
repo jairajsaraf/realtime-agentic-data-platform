@@ -6,6 +6,7 @@ import ast
 import importlib.util
 import re
 import sys
+import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -108,12 +109,69 @@ def test_close_removes_the_workdir(tmp_path):
     instance.close()  # a second close is a no-op
 
 
+# ------------------------------------------------------------------ live mode: background ingest
+def test_live_mode_thread_appends_rows_the_api_serves(tmp_path):
+    from fastapi.testclient import TestClient
+
+    from rtdp.config import Settings
+    from rtdp.sources.base import RawBatch
+
+    now = int(time.time())
+    records = [
+        {**row, "time_position": now, "last_contact": now} for row in space.fixture_records()[:5]
+    ]
+
+    class StubSource:  # stands in for OpenSkyLiveSource; no network
+        name = "opensky_live"
+
+        def __init__(self):
+            self.calls = 0
+
+        def fetch(self):
+            self.calls += 1
+            if self.calls == 1:
+                raise ConnectionError("first poll fails; the thread must keep going")
+            if self.calls > 2:
+                time.sleep(0.05)
+                return RawBatch([], self.name)  # empty polls write no snapshot
+            return RawBatch(records, self.name)
+
+    settings = Settings(
+        _env_file=None,
+        demo_data_mode="opensky",
+        demo_service_token="test-only-demo-token",
+        stream_interval_seconds=0,  # backoff after the failed poll is 0 * 2 = 0 s
+    )
+    instance = space.Backend(tmp_path / "live", settings=settings, source=StubSource())
+    try:
+        deadline = time.monotonic() + 30
+        while not instance.rows_ingested and time.monotonic() < deadline:
+            time.sleep(0.05)
+        assert instance.rows_ingested >= 5
+        flights = instance.call("/flights", limit=5)
+        assert flights["status"] == 200 and flights["response"]["count"] == 5
+        auth = {"Authorization": "Bearer test-only-demo-token"}
+        with TestClient(space.create_demo_app(instance)) as client:
+            status = client.get("/demo/status", headers=auth).json()
+            frame = client.get("/demo/map", headers=auth).json()
+        assert status["mode"] == "opensky" and status["source"] == "opensky_live"
+        assert status["rows_ingested"] >= 5
+        assert frame["observations"]
+        assert {row["source_name"] for row in frame["observations"]} == {"opensky_live"}
+    finally:
+        instance.close()
+    assert not instance._ingest_thread.is_alive()
+    assert not (tmp_path / "live").exists()
+
+
 # ------------------------------------------------------------------ boundary: API only
 _ALLOWED_RTDP = {
     "rtdp.api.app",
     "rtdp.config",
     "rtdp.ingest",
     "rtdp.sources.base",
+    "rtdp.sources.opensky",
+    "rtdp.stream",
     "rtdp.telemetry",
     "rtdp.agent.runtime",
 }

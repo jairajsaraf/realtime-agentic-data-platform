@@ -1,11 +1,11 @@
 import { IconDatabase, IconApi, IconRobot, IconMapPin, IconShieldCheck } from "@tabler/icons-react";
 import { BentoGrid, BentoGridItem } from "@/components/ui/bento-grid";
 
-// The page uses a light theme only, so the card's dark: variants are pinned to the light look.
-const card = "dark:border-neutral-200 dark:bg-white";
-const text = (t: string) => <span className="dark:text-neutral-600">{t}</span>;
-const icon = (i: React.ReactNode) => <span className="text-neutral-500">{i}</span>;
-const header = "min-h-24 rounded-lg bg-gradient-to-br from-neutral-200 to-neutral-100";
+// Cards follow the console's day/night tokens (globals.css) instead of the bento defaults.
+const card = "border-[color:var(--rule)] bg-[var(--panel)] dark:border-[color:var(--rule)] dark:bg-[var(--panel)]";
+const text = (t: string) => <span className="text-[color:var(--ink)]">{t}</span>;
+const icon = (i: React.ReactNode) => <span className="text-[color:var(--teal)]">{i}</span>;
+const header = "min-h-24 rounded-lg bg-[var(--muted)]";
 
 const items = [
   { t: "Iceberg lakehouse", d: "Catalog-backed bronze table with schema evolution, snapshots, time travel and ingestion-time data-quality checks.", i: <IconDatabase size={18} />, c: "md:col-span-2" },
@@ -17,7 +17,7 @@ const items = [
 
 export default function PlatformGrid() {
   return (
-    <section aria-labelledby="platform-heading" style={{ padding: "48px 36px", background: "var(--paper)", borderTop: "1px solid var(--line)" }}>
+    <section aria-labelledby="platform-heading" style={{ padding: "48px 36px", background: "var(--ground)", borderTop: "1px solid var(--rule)" }}>
       <h2 id="platform-heading" style={{ font: "normal 28px/1.2 Georgia,serif", margin: "0 auto 24px", maxWidth: "80rem" }}>What the platform is built from</h2>
       <BentoGrid>
         {items.map((x) => (

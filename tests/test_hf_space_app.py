@@ -288,8 +288,9 @@ def test_ui_builds_and_exposes_named_endpoints(backend):
     assert {"health", "livez", "snapshots", "dq", "counts", "flights"} <= names
 
 
-def test_launch_serves_demo_routes_and_ui_on_one_gradio_server(backend):
+def test_launch_serves_demo_routes_and_ui_on_one_gradio_server(backend, monkeypatch):
     pytest.importorskip("gradio")
+    monkeypatch.setenv("GRADIO_SSR_MODE", "true")  # as on Spaces
     import socket
     import urllib.error
     import urllib.request
@@ -311,6 +312,7 @@ def test_launch_serves_demo_routes_and_ui_on_one_gradio_server(backend):
             return exc.code
 
     try:
+        assert ui.ssr_mode is False
         assert get("/demo/status") == 401
         assert get("/demo/status", "t") == 200
         assert get("/") == 200

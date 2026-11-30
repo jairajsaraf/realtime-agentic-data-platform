@@ -686,6 +686,9 @@ def launch(backend: Backend, *, host="0.0.0.0", port=7860, prevent_thread_lock=F
         server_name=host,
         server_port=port,
         prevent_thread_lock=prevent_thread_lock,
+        # Spaces turn on SSR, where a Node server owns the public port and serves only Gradio
+        # paths; /demo/* would get the Gradio page instead of these routes.
+        ssr_mode=False,
         app_kwargs={
             "routes": [r for r in demo_app.routes if r.path.startswith("/demo/")],
             "middleware": list(demo_app.user_middleware),

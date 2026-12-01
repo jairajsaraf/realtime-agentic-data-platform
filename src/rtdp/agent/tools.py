@@ -45,6 +45,8 @@ _SUMMARY_COLUMNS = {
     "velocity": ("m/s", (0.0, 400.0)),
     "vertical_rate": ("m/s", (-150.0, 150.0)),
 }
+_LATEST_FIELDS = ("icao24", "callsign", "event_time", "latitude", "longitude")
+_LATEST_MAX_ROWS = 200  # ponytail: caps the on_ground list; latest_count stays exact
 _SUMMARY_MAX_PAGES = 20  # ponytail: caps one summary at 20 API pages; reported as complete=False
 _FLIGHTS_PATH = "/flights"
 # Row-listing endpoints get an agent-side ``fields`` option: the executor projects each row to
@@ -284,8 +286,10 @@ def _summary_tool() -> ApiTool:
         description=(
             "Exact counts over every flight row in a window: pages through GET /flights and "
             "returns the row count, the number of distinct aircraft (icao24), and the top "
-            "aircraft by a numeric column (each aircraft's maximum). Use it for 'how many "
-            "aircraft' and 'highest/fastest' questions instead of reading rows yourself."
+            "aircraft by a numeric column (each aircraft's maximum). With on_ground it also "
+            "lists each aircraft whose latest row has that on_ground value. Use it for 'how "
+            "many aircraft', 'highest/fastest' and 'which aircraft are on the ground' "
+            "questions instead of reading rows yourself."
         ),
         param_types={
             "start": "string",
@@ -295,6 +299,7 @@ def _summary_tool() -> ApiTool:
             "top_by": "string",
             "top_n": "integer",
             "last_minutes": "integer",
+            "on_ground": "boolean",
         },
         param_descriptions={
             "start": "Inclusive UTC lower bound on event_time (ISO-8601).",
@@ -306,6 +311,10 @@ def _summary_tool() -> ApiTool:
             "last_minutes": (
                 "Only the last N minutes, ending at the newest event_time in the data. Use this "
                 "for 'in the last N minutes' instead of guessing start and end."
+            ),
+            "on_ground": (
+                "List every aircraft whose latest row in the window has this on_ground value "
+                "(true: on the ground, false: airborne), with its latest position."
             ),
         },
         param_enums={"top_by": list(_SUMMARY_COLUMNS)},
@@ -678,6 +687,25 @@ class ApiToolExecutor:
                 "rows": [brief(r) for r in list(implausible.values())[:5]],
                 "aircraft": len(implausible),
             }
+        if "on_ground" in params:
+            latest: dict[str, dict] = {}  # icao24 -> its newest row in the window
+            for row in fetched:
+                aircraft, t = row.get("icao24"), _parse_time(row.get("event_time"))
+                if aircraft is not None and t and (
+                    aircraft not in latest or t > _parse_time(latest[aircraft]["event_time"])
+                ):
+                    latest[aircraft] = row
+            matches = sorted(
+                (r for r in latest.values() if r.get("on_ground") is params["on_ground"]),
+                key=lambda r: r["icao24"],
+            )
+            summary["latest_on_ground"] = params["on_ground"]
+            summary["latest_count"] = len(matches)
+            summary["latest"] = [
+                {k: r.get(k) for k in _LATEST_FIELDS} for r in matches[:_LATEST_MAX_ROWS]
+            ]
+            if len(matches) > _LATEST_MAX_ROWS:
+                summary["latest_truncated"] = True
         if not complete:
             summary["note"] = f"stopped after {rows} rows; narrow the window for an exact answer"
         return ToolResult(

@@ -24,8 +24,9 @@ queried), and say so when relevant.
 - List endpoints return one page of rows. If a result has more_rows_possible, fetch the rest \
 (use next_offset as offset, or a larger limit up to 1000) before counting, ranking, or taking a \
 maximum; if you stop early, say the answer covers only the rows you read.
-- For how-many-aircraft or highest/fastest questions, call summarize_flights: it computes exact \
-values over every row. Report its numbers as given, with its unit; do not recount rows yourself. \
+- For how-many-aircraft, highest/fastest, or which-aircraft-are-on-the-ground questions, call \
+summarize_flights (pass on_ground for the last kind): it computes exact values over every row. \
+Report its numbers as given, with its unit; do not recount rows yourself. \
 For "the last N minutes", pass last_minutes rather than start and end. If it lists \
 excluded_implausible values, mention them as likely bad data, not as the answer.
 - When reading flights, pass fields with only the columns the question needs (for example \

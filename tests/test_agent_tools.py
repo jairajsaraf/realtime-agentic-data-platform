@@ -513,3 +513,25 @@ def test_summarize_flights_last_minutes_refuses_a_capped_scan(monkeypatch):
     )
     result = executor.execute(SUMMARY_TOOL_NAME, {"last_minutes": 15})
     assert result.ok is False and "pass start and end" in result.error
+
+
+def test_summarize_flights_lists_each_aircrafts_latest_row_by_on_ground():
+    rows = [
+        {"icao24": "g1", "callsign": "G1", "on_ground": False, "latitude": 1.0, "longitude": 1.0,
+         "event_time": "2026-12-01T10:00:00Z"},
+        {"icao24": "g1", "callsign": "G1", "on_ground": True, "latitude": 2.0, "longitude": 2.0,
+         "event_time": "2026-12-01T10:05:00Z"},
+        {"icao24": "g2", "on_ground": True, "event_time": "2026-12-01T10:00:00Z"},
+        {"icao24": "g2", "on_ground": False, "event_time": "2026-12-01T10:05:00Z"},
+        {"icao24": "a1", "on_ground": False, "event_time": "2026-12-01T10:05:00Z"},
+    ]
+    handler, calls = _paged_flights(rows)
+    executor = ApiToolExecutor("http://test", _client(handler), static_registry())
+    data = executor.execute(SUMMARY_TOOL_NAME, {"on_ground": "true"}).data
+    assert data["latest_count"] == 1
+    assert data["latest"] == [{"icao24": "g1", "callsign": "G1", "latitude": 2.0,
+                               "longitude": 2.0, "event_time": "2026-12-01T10:05:00Z"}]
+    airborne = executor.execute(SUMMARY_TOOL_NAME, {"on_ground": False}).data
+    assert [r["icao24"] for r in airborne["latest"]] == ["a1", "g2"]
+    assert "on_ground" not in calls[0]
+    assert "latest" not in executor.execute(SUMMARY_TOOL_NAME, {}).data

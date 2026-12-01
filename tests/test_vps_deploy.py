@@ -41,5 +41,8 @@ def test_deploy_vps_job_matches_deploy_space_gates():
     needs = next(line for line in space.splitlines() if line.strip().startswith("needs:"))
     assert needs in job
     assert "environment: production" in job
-    assert "vars.VPS_HOST != ''" in job
+    # Environment variables are invisible to a job-level `if`; the host check lives in the step.
+    gate = next(line for line in job.splitlines() if line.strip().startswith("if:"))
+    assert "VPS_HOST" not in gate
+    assert 'if [ -z "$VPS_HOST" ]' in job
     assert "refs/heads/main" in job

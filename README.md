@@ -7,6 +7,10 @@ into an [Apache Iceberg](https://iceberg.apache.org/) table on a real catalog, s
 read-only FastAPI/DuckDB API with snapshot time travel, and lets a natural-language agent answer
 questions and diagnose data quality by calling that API as its tools.
 
+Live demo: <https://rtdp-aviation.vercel.app>. It maps aircraft over the Dallas–Austin–Houston
+area from live OpenSky data, polled once a minute, and takes questions for the agent. See
+[Demo](#demo).
+
 "Real-time" and "agentic" name the direction, and the backing is deliberately narrow:
 
 - Ingestion is near-real-time micro-batch ingestion, not true streaming. There is no Kafka or Flink.
@@ -14,7 +18,8 @@ questions and diagnose data quality by calling that API as its tools.
   There is no autonomous action, RAG, or fine-tuning.
 - Everything tested in CI runs on synthetic data only. The one real-data artifact is a counts-only
   record of a single OpenSky ingest. Real OpenSky data stays
-  opt-in, network-gated, never run in CI, never committed.
+  opt-in, network-gated, never run in CI, never committed. The live demo is the one place it is
+  turned on, and its warehouse is temporary.
 
 ## Results
 
@@ -62,7 +67,8 @@ flowchart LR
   ICE --> QRY["query layer<br/>pyiceberg pushdown + DuckDB"] --> API["read API<br/>FastAPI, OpenAPI docs"]
   API -- HTTP --> AGT["agent<br/>LangChain, optional extra"]
   API -- HTTP --> MCP["MCP server<br/>optional extra"]
-  API -- in-process --> SPC["Hugging Face Space demo<br/>synthetic data only"]
+  API -- in-process --> DEMO["demo backend<br/>one VM, live OpenSky"]
+  WEB["web frontend<br/>Vercel"] -- HTTPS --> DEMO
   AGT --> LLM["any OpenAI-compatible model<br/>external, config only"]
 ```
 
@@ -123,6 +129,7 @@ ingestion, the agent, containers and observability).
 | Stage D, agent | `rtdp agent` answers questions and diagnoses data quality using the read API as its tools. |
 | Stage E, ops | One multi-entrypoint container image, compose profiles, an optional OpenTelemetry boundary, and CI/CD. |
 | Add-on, MCP | `rtdp mcp` exposes the read endpoints as MCP tools. Another HTTP client of the API, with no write surface. |
+| Live demo | A Next.js frontend (`frontend/`) on Vercel in front of one VM that runs micro-batch OpenSky ingestion, the read API, and the agent (`deploy/vps/`). |
 
 ### Read API
 
@@ -147,8 +154,9 @@ is no auth, rate limiting, or caching yet.
 is built on LangChain's `create_agent` and talks to any OpenAI-compatible
 endpoint through `RTDP_AGENT_BASE_URL`, `RTDP_AGENT_MODEL`, and `RTDP_AGENT_API_KEY`.
 
-- Tools come from the live OpenAPI schema through a read-only allowlist of GET endpoints, plus one
-  composite `diagnose_data_quality` tool. There is no write tool to call.
+- Tools come from the live OpenAPI schema through a read-only allowlist of GET endpoints, plus
+  two composite tools, `diagnose_data_quality` and `summarize_flights`. There is no write tool
+  to call.
 - Every answer is followed by a `Sources:` line naming the endpoint and snapshot id of each tool
   call. The line is built from the tool results, never from the model's text.
 - A run is bounded by a model-turn budget and a tool-call budget. LangChain's limit middleware
@@ -157,7 +165,22 @@ endpoint through `RTDP_AGENT_BASE_URL`, `RTDP_AGENT_MODEL`, and `RTDP_AGENT_API_
 - Data-quality diagnosis re-derives anomalies from the rows the API returns. It is a bounded
   sample (one queried window, capped by the API row limit, over the snapshots queried), and the
   agent says so.
+- Counting and ranking questions go to `summarize_flights`. It pages through `GET /flights` on
+  one snapshot and computes in code the row count, distinct aircraft, and the top aircraft by a
+  column, with units. Readings outside a plausible range are listed as excluded rather than
+  ranked. It also takes `last_minutes` (measured back from the newest row) and `on_ground` (each
+  aircraft's latest state). If it stops at its 20-page cap, it marks the result incomplete.
+- Row-listing tools take a `fields` list and return only those columns, with an 8-column
+  default. A full page carries `more_rows_possible` and `next_offset`.
+- A model refusal (`finish_reason: content_filter`) ends the run as incomplete instead of
+  printing a partial answer.
 - The CI tests use a scripted chat model. No model is called in CI.
+
+`summarize_flights`, the `fields` default, and refusal handling came from running the live demo
+on Claude Haiku 5.5. It refused tool results that held hundreds of full-width rows, and it
+miscounted aircraft when it aggregated raw rows itself. Aggregates now come from code, and the
+model sees only the columns it asks for. A question that still pulls large full-width pages can
+be refused.
 
 The live eval ([`scripts/eval_agent.py`](scripts/eval_agent.py)) is opt-in and network-gated. It is
 never run in CI. It runs a preregistered list of cases on synthetic data and scores the answers
@@ -167,11 +190,23 @@ recorded as dated addenda. See [ADR 0003](docs/adr/0003-langchain-create-agent.m
 
 ### Demo
 
-[`deploy/hf-space/`](deploy/hf-space/) holds a read-only Hugging Face Space (Gradio SDK) that
-ingests seeded synthetic batches at startup and calls the real read API in-process. It exposes
-no agent and holds no key. A gated CI job, `deploy-space`, pushes that folder to the Space, which
-is live at <https://jairajsaraf-rtdp-demo.hf.space/>. The earlier single-host VM
-demo is retired; see [ADR 0004](docs/adr/0004-microbatch-and-synthetic-demo-on-hf-spaces.md).
+The live demo at <https://rtdp-aviation.vercel.app> has two parts:
+
+- The frontend in [`frontend/`](frontend/) (Next.js on Vercel) shows a map and an agent panel. Its
+  server routes forward to one fixed backend with a server-only token. A Vercel WAF rule limits
+  `/api/ask` to 10 requests per 60 s per IP.
+- The backend is [`deploy/hf-space/app.py`](deploy/hf-space/app.py) running as a systemd service
+  on one Oracle Cloud VM, behind Caddy ([`deploy/vps/`](deploy/vps/)). It polls OpenSky
+  `/states/all` for one bounding box around Dallas, Austin and Houston every 60 s and appends each
+  micro-batch to a temporary `file://` warehouse. The map and the agent read that warehouse
+  through the read API's routes, in-process. The agent runs on Claude Haiku 5.5 through
+  Anthropic's OpenAI-compatible endpoint, set only through the `RTDP_AGENT_*` settings, and it
+  stays read-only. Admission is capped at 60 model runs per hour per backend process.
+
+The same app also deploys to a Hugging Face Space, kept as a fallback backend that can run on
+synthetic data. OpenSky blocks requests from the Space's cloud addresses, which is why live
+ingestion runs on the VM. Setup for both is in [`RUNBOOK.md`](RUNBOOK.md) sections J to M, and
+the decision is [ADR 0005](docs/adr/0005-live-demo-vercel-frontend-and-vm-backend.md).
 
 ## CI/CD
 
@@ -179,6 +214,7 @@ demo is retired; see [ADR 0004](docs/adr/0004-microbatch-and-synthetic-demo-on-h
 
 | Job | Runs | What it does |
 | --- | --- | --- |
+| `frontend` | push, pull request | Type check, build, and browser tests of `frontend/`, with backend traffic intercepted. |
 | `test` | push, pull request | Lint and the `file://` test suite with coverage. |
 | `telemetry-otel` | push, pull request | The telemetry tests with the `otel` extra installed. |
 | `mcp-extra` | push, pull request | The MCP tests with the `mcp` extra installed. |
@@ -187,18 +223,22 @@ demo is retired; see [ADR 0004](docs/adr/0004-microbatch-and-synthetic-demo-on-h
 | `docker-smoke` | push, pull request | Builds the image, checks `/health` on a synthetic `file://` warehouse, and validates the compose files and deploy scripts. |
 | `publish-image` | `main` only | Pushes the image to GHCR using the built-in `GITHUB_TOKEN`. |
 | `deploy-space` | `main` only | Pushes `deploy/hf-space/` to the Hugging Face Space, behind the protected `production` environment. |
+| `deploy-vps` | `main` only | Over SSH with a forced-command key, moves the demo VM to the pushed commit, restarts the service, and waits for its status route to return 200. Behind the `production` environment. |
 
-`mcp-extra` and `agent-extra` do not gate publishing or deployment, because the published image
-carries neither extra. The VM deploy path (`deploy/host_deploy.sh` and friends) remains as a
-portable path, but its host is retired and CI no longer deploys to it.
+The published image carries neither the `mcp` nor the `agent` extra, so neither extra job gates
+`publish-image`. `agent-extra` and `frontend` gate the two demo deploys. The Vercel frontend
+deploys through Vercel, not this workflow. The older Compose deploy path (`deploy/host_deploy.sh` and friends)
+remains as a portable path, but its host is retired and CI no longer deploys to it.
 
 ## Observability
 
 `rtdp.telemetry` is the single seam: structured logging always, and OpenTelemetry tracing only
 when `RTDP_OTEL_ENABLED=true` and the `otel` extra is installed. The custom spans are
-`rtdp.ingest.batch` and `rtdp.agent.tool_call`. The Datadog dashboard, monitors, and service check
-in [`deploy/observability/`](deploy/observability/README.md) were
-validated live on the retired host (E6.3); not currently deployed. There is no `/metrics` endpoint.
+`rtdp.ingest.batch` and `rtdp.agent.tool_call`. The demo VM exports traces over OTLP HTTP to
+Datadog US5, where both span types have been seen, and the demo page embeds a shared Datadog
+dashboard behind a toggle. The Compose-era dashboard, monitors, and service check in
+[`deploy/observability/`](deploy/observability/README.md) were validated live on the retired host
+(E6.3) and are not deployed now. There is no `/metrics` endpoint.
 
 ## Limitations
 
@@ -228,8 +268,9 @@ validated live on the retired host (E6.3); not currently deployed. There is no `
   With one attempt per case the intervals are wide.
 - The agent's data-quality diagnosis is a sample, not an audit, and the eval covers a fixed list of
   cases on a small synthetic dataset.
-- The live demo is the read-only Hugging Face Space at <https://jairajsaraf-rtdp-demo.hf.space/>
-  (synthetic data, no agent); the VM demo is retired.
+- The live demo runs on one VM with a temporary warehouse: its data resets on every restart and
+  deploy, and it covers one bounding box. The WAF rule and the hourly model-run cap limit use, but
+  they are not authentication.
 
 ## Decisions
 
@@ -239,6 +280,8 @@ Architecture decision records are in [`docs/adr/`](docs/adr/):
 2. [The agent and the MCP server are HTTP clients of the read API](docs/adr/0002-agent-and-mcp-are-http-clients-of-the-read-api.md)
 3. [LangChain `create_agent` with deterministic provenance and budgets](docs/adr/0003-langchain-create-agent.md)
 4. [Micro-batch ingestion and a synthetic-only demo on Hugging Face Spaces](docs/adr/0004-microbatch-and-synthetic-demo-on-hf-spaces.md)
+   (demo part superseded by ADR 0005)
+5. [Live demo: a Vercel frontend and a single-VM backend with live OpenSky data](docs/adr/0005-live-demo-vercel-frontend-and-vm-backend.md)
 
 ## Direction for later stages (not commitments)
 

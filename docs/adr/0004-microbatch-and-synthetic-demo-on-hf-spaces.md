@@ -1,6 +1,7 @@
 # 4. Micro-batch ingestion and a synthetic-only demo on Hugging Face Spaces
 
-Status: Accepted
+Status: Accepted. The demo part is superseded by
+[ADR 0005](0005-live-demo-vercel-frontend-and-vm-backend.md); micro-batch ingestion stands.
 
 ## Context
 

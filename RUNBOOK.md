@@ -601,7 +601,8 @@ agreement or licence and public-display permission are in place. The app starts 
 
 Local check without Hugging Face: the tests in `tests/test_hf_space_app.py` and
 `tests/test_hf_space_deploy.py` run the app backend and the deploy script against a local bare
-repository. Until the Space exists and `/health` has been checked there, the repo advertises no URL.
+repository. The repo advertises no Space URL: the Space is a fallback backend, and the public demo
+URL in the README is the Vercel frontend, which uses the VM (sections L and M).
 `requirements.txt` pins `pyiceberg==0.11.1` because an unlocked install can resolve pyiceberg 0.12, whose first
 partitioned write fails (`pyiceberg-core` is no longer pulled in); that is recorded as a limitation in
 the README.
@@ -1151,10 +1152,12 @@ FastAPI app in-process — and the CI `mcp-extra` job runs them with the extra i
 
 The frontend in `frontend/` is a Vercel application. Its server routes forward
 only to the fixed `RTDP_DEMO_BACKEND_URL`, authenticating with the server-only
-`RTDP_DEMO_SERVICE_TOKEN`. Configure the matching `RTDP_DEMO_SERVICE_TOKEN` in
-the Space. Never put either backend credentials or model keys in public variables.
+`RTDP_DEMO_SERVICE_TOKEN`. Configure the matching `RTDP_DEMO_SERVICE_TOKEN` on
+the demo backend: the VM (section M), or the Space when it is the fallback. Never put
+either backend credentials or model keys in public variables.
 
-The Space keeps the Gradio SDK and runs an outer FastAPI demo transport. Its
+The demo app (`deploy/hf-space/app.py`, on the VM or the Space) keeps the Gradio SDK
+and runs an outer FastAPI demo transport. Its
 `/demo/status`, `/demo/map`, and `/demo/ask` routes are authenticated and separate
 from Stage 2A. Core `/health` and `/livez` retain their original semantics.
 Install the existing `[agent,otel]` extras using the deployed commit's SHA pin.
@@ -1165,8 +1168,8 @@ observation counts. Both map and agent use this same warehouse through the API.
 The fixed window ends at 2026-10-29T12:15:00Z; it is not a current flight feed.
 
 For the model, set the existing `RTDP_AGENT_BASE_URL`, `RTDP_AGENT_MODEL` and
-`RTDP_AGENT_API_KEY` only in the approved server environment. Use an unbilled
-Gemini project and no paid fallback. Missing model configuration disables agent
+`RTDP_AGENT_API_KEY` only in the approved server environment. The live demo uses
+Claude Haiku 5.5 (section G.2 lists its settings). Missing model configuration disables agent
 submission while retaining authenticated map reads. Never test live calls
 without separate approval. No UI control starts ingestion.
 
@@ -1206,12 +1209,13 @@ Next.js/TypeScript interface for the read-only agent and bounded aircraft observ
 From `frontend/`, run `npm ci`, then `npm run dev`. Configure the server-only values in
 `frontend/.env.example` through environment settings; never commit real values. The backend origin must be
 HTTPS (HTTP is allowed only for loopback development). The shared service token must
-match the Hugging Face demo's Settings value.
+match the backend's value (the VM's `demo.env`, or the Space's Settings when it is the fallback).
 
 Vercel's project root is `frontend/`. Deployment and real secrets require separate
-approval. Map interaction never starts ingestion; the data mode is set on the Space.
-Project environment variables: `RTDP_DEMO_BACKEND_URL` (the Space origin),
-`RTDP_DEMO_SERVICE_TOKEN` (same value as the Space's), `RTDP_WORKSPACE_ORIGIN`, and
+approval. Map interaction never starts ingestion; the data mode is set on the backend.
+Project environment variables: `RTDP_DEMO_BACKEND_URL` (the backend origin: the VM, or the
+Space as fallback), `RTDP_DEMO_SERVICE_TOKEN` (same value as the backend's),
+`RTDP_WORKSPACE_ORIGIN`, and
 optionally `RTDP_DATADOG_EMBED_URL` / `RTDP_DATADOG_PUBLIC_URL`. Add a WAF rate-limit rule
 on the request path `/api/ask` (10 requests per 60 s per IP, action 429); Vercel's Hobby plan
 allows one such rule per project, fixed-window, counted per region

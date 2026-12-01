@@ -484,3 +484,15 @@ def test_summarize_flights_last_minutes_anchors_on_the_newest_event_time():
         "end": "2026-12-01T10:30:00+00:00",
     }
     assert "start" not in calls[0] and "last_minutes" not in calls[0]
+
+
+def test_summarize_flights_last_minutes_refuses_a_capped_scan(monkeypatch):
+    import rtdp.agent.tools as tools
+
+    monkeypatch.setattr(tools, "_SUMMARY_MAX_PAGES", 1)
+    rows = [{"icao24": f"x{i}", "event_time": "2026-12-01T10:00:00Z"} for i in range(20)]
+    executor = ApiToolExecutor(
+        "http://test", _client(_paged_flights(rows)[0]), static_registry(), max_limit=10
+    )
+    result = executor.execute(SUMMARY_TOOL_NAME, {"last_minutes": 15})
+    assert result.ok is False and "pass start and end" in result.error

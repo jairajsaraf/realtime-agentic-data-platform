@@ -608,6 +608,15 @@ class ApiToolExecutor:
             fetched += items
             query["offset"] += len(items)
         window = None
+        if params.get("last_minutes") and not complete:
+            # /flights is ordered oldest first, so a capped scan never saw the newest rows.
+            return ToolResult(
+                SUMMARY_TOOL_NAME, endpoint, params, ok=False, snapshot_id=snapshot_id,
+                error=(
+                    f"the snapshot has more than {len(fetched)} rows, so the newest event time is "
+                    "unknown; pass start and end (e.g. from the snapshots tool) instead"
+                ),
+            )
         if params.get("last_minutes"):
             times = [t for r in fetched if (t := _parse_time(r.get("event_time")))]
             if times:

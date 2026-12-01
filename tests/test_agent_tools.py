@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+
 import httpx
 import pytest
 
@@ -300,3 +302,25 @@ def test_diagnose_tool_runs_dq_over_api_rows():
     assert result.data["proposals"]
     # The diagnose tool only reads the flights endpoint — no write/other endpoints touched.
     assert calls == ["/flights"]
+
+
+@pytest.mark.parametrize(
+    ("args", "rows", "next_offset"),
+    [
+        ({}, 100, 100),  # API default page full
+        ({}, 99, None),  # short page: nothing more
+        ({"limit": 5, "offset": 10}, 5, 15),
+        ({"limit": 5000}, 1000, 1000),  # API clamps to its max
+    ],
+)
+def test_full_page_is_flagged_for_the_model(args, rows, next_offset):
+    def handler(request):
+        items = [{"icao24": f"a{i}"} for i in range(rows)]
+        return httpx.Response(200, json={"snapshot_id": 1, "count": rows, "items": items})
+
+    executor = ApiToolExecutor("http://test", _client(handler), static_registry())
+    result = executor.execute("flights", args)
+    assert result.next_offset == next_offset
+    content = json.loads(result.to_content())
+    assert content.get("more_rows_possible") is (True if next_offset is not None else None)
+    assert content.get("next_offset") == next_offset

@@ -204,12 +204,23 @@ $env:RTDP_AGENT_API_KEY  = "<your key>"
 #   $env:RTDP_AGENT_API_URL (read API base, default http://127.0.0.1:8000)
 #   $env:RTDP_AGENT_MAX_TURNS (model round-trips), $env:RTDP_AGENT_MAX_TOOL_CALLS (tool budget)
 #   $env:RTDP_AGENT_TIMEOUT_SECONDS
-#   $env:RTDP_AGENT_EXTRA_BODY (JSON merged into each request; for Claude via Anthropic's
-#     OpenAI-compatible endpoint use '{"thinking": {"type": "disabled"}}' and
-#     RTDP_AGENT_TEMPERATURE=1 — with thinking on, large tool results can time out. Short
-#     fragment answers were Haiku safety refusals (finish_reason content_filter), not thinking;
-#     the agent now reports those as incomplete)
+#   $env:RTDP_AGENT_EXTRA_BODY (JSON merged into each request)
 ```
+
+The live demo runs Claude Haiku 5.5 through Anthropic's OpenAI-compatible endpoint:
+
+```powershell
+$env:RTDP_AGENT_BASE_URL    = "https://api.anthropic.com/v1/"
+$env:RTDP_AGENT_MODEL       = "claude-haiku-5-5"      # the full id; "haiku-5-5" returns model-not-found
+$env:RTDP_AGENT_API_KEY     = "<your Anthropic key>"
+$env:RTDP_AGENT_TEMPERATURE = "1"                     # required: lower values return HTTP 400
+# Optional: turn thinking off; with it on, large tool results can time out.
+$env:RTDP_AGENT_EXTRA_BODY  = '{"thinking": {"type": "disabled"}}'
+```
+
+On that endpoint `strict` tool schemas are ignored and there is no prompt caching. A refusal
+arrives as `finish_reason: content_filter`; the agent reports it as incomplete ("Stopped: the model
+declined to answer.") rather than printing the fragment.
 
 ### 3. Ask (one-shot) or run interactively (from a second shell)
 
@@ -228,6 +239,14 @@ coordinates/altitude, nulls, duplicate state keys) from the rows the API returns
 `PROPOSED (requires human approval; not applied): ...` remediations. **You** decide whether to act
 (e.g. adjust an ingest filter); the agent never applies anything. Diagnosis is a **bounded sample**
 (one queried window, capped by the API row limit, over the snapshots queried) and says so.
+
+**Counting and ranking:** for "how many aircraft" and "highest/fastest" questions the agent calls
+`summarize_flights`, which pages through `GET /flights` on one pinned snapshot and computes the row
+count, distinct aircraft, and top aircraft in code. It reports units, lists readings outside a
+plausible range as `excluded_implausible` instead of ranking them, and takes `last_minutes` to
+measure "the last N minutes" back from the newest row. When it stops at its page cap it says the
+result is incomplete (and refuses `last_minutes`, asking for explicit `start`/`end`). The flights
+tools also take `fields` to return only the columns a question needs.
 
 ### 4. Scripted tests vs the preregistered eval
 
@@ -258,6 +277,13 @@ coordinates/altitude, nulls, duplicate state keys) from the rows the API returns
   each tool call and reject the next request without it. `ProviderExtrasChatOpenAI`
   (`src/rtdp/agent/llm.py`) hands it back. That replay shape is based on community reports, not
   documentation, so only a live run verifies it.
+- **Claude Haiku 5.5 note:** Haiku refused (`content_filter`) when tool results held hundreds of
+  full 21-column rows of live positions. The native Messages API names the category
+  `reasoning_extraction` (a Terms of Service check against copying model outputs), not a harms
+  category: removing military and SPI rows did not help, while the same rows cut to 4 columns were
+  answered. `fields` and `summarize_flights` keep wide raw row dumps away from the model, and with
+  them the live demo's aircraft-count and highest/fastest questions are answered. A question that
+  still pulls large full-width pages can be refused again.
 
 ### 5. Optional: MCP server over the read API (`[mcp]` extra)
 
@@ -1237,8 +1263,9 @@ rules. Also allow ingress 22/80/443 in the OCI security list. IPv6 is not config
 **Secrets (owner, by hand, root 0600).** `/etc/rtdp/demo.env` (systemd `EnvironmentFile`), same
 names as the Space (`deploy/hf-space/README.md`): `RTDP_DEMO_DATA_MODE=opensky`,
 `RTDP_OPENSKY_CLIENT_ID`, `RTDP_OPENSKY_CLIENT_SECRET`, `RTDP_DEMO_SERVICE_TOKEN` (same value as
-the frontend's), `RTDP_AGENT_BASE_URL`, `RTDP_AGENT_MODEL`, `RTDP_AGENT_API_KEY`, optional
-`RTDP_OTEL_*`, plus `RTDP_STREAM_INTERVAL_SECONDS=60` and `RTDP_OPENSKY_STATES_URL` set to the
+the frontend's), `RTDP_AGENT_BASE_URL`, `RTDP_AGENT_MODEL`, `RTDP_AGENT_API_KEY` (for Claude Haiku
+5.5 also `RTDP_AGENT_TEMPERATURE=1`; see section G.2), optional `RTDP_AGENT_MAX_TURNS` (the demo
+clamps it to 1–10, default 4), optional `RTDP_OTEL_*`, plus `RTDP_STREAM_INTERVAL_SECONDS=60` and `RTDP_OPENSKY_STATES_URL` set to the
 OpenSky `/states/all` URL with the bounding box `lamin=49&lamax=54&lomin=-0.5&lomax=4.5`
 (25 sq deg, the one-credit tier). `/etc/rtdp/caddy.env` holds `RTDP_PUBLIC_HOSTNAME=<hostname>`;
 then `sudo systemctl enable --now caddy`.

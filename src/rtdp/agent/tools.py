@@ -48,15 +48,21 @@ _SUMMARY_COLUMNS = {
 _SUMMARY_MAX_PAGES = 20  # ponytail: caps one summary at 20 API pages; reported as complete=False
 _FLIGHTS_PATH = "/flights"
 # Row-listing endpoints get an agent-side ``fields`` option: the executor projects each row to
-# those columns before the model sees it. Never sent to the API. Full rows are large, and a
-# model can refuse a big dump of real positions it does not need.
+# those columns before the model sees it. Never sent to the API. Without ``fields`` the rows are
+# cut to _DEFAULT_ROW_FIELDS: Claude Haiku 5.5 refused (stop_details reasoning_extraction) a
+# 431-row page of full 21-column rows, and answered the same rows cut to 4 columns.
 _ROW_LIST_PATHS = ("/flights", "/flights/bbox")
+_DEFAULT_ROW_FIELDS = (
+    "icao24", "callsign", "event_time", "latitude", "longitude",
+    "baro_altitude", "velocity", "on_ground",
+)
 _FIELDS_PROPERTY = {
     "type": "array",
     "items": {"type": "string"},
     "description": (
         "Return only these columns of each row, e.g. [\"icao24\", \"callsign\", "
-        "\"baro_altitude\"]. Request only what the question needs; omit for full rows."
+        "\"baro_altitude\"]. Request only what the question needs. Omitted: "
+        f"{', '.join(_DEFAULT_ROW_FIELDS)}. Name any other column explicitly."
     ),
 }
 
@@ -444,6 +450,14 @@ def _project_rows(result: ToolResult, fields: list[str]) -> None:
     result.params = {**result.params, "fields": fields}
 
 
+def _project_default_rows(result: ToolResult) -> None:
+    """Cut each row of a list result to the _DEFAULT_ROW_FIELDS it has (no ``fields`` given)."""
+    items = result.data.get("items") if isinstance(result.data, dict) else None
+    if isinstance(items, list) and items:
+        keep = [f for f in _DEFAULT_ROW_FIELDS if f in items[0]]
+        result.data = {**result.data, "items": [{f: row.get(f) for f in keep} for row in items]}
+
+
 def _parse_time(value: Any) -> datetime | None:
     try:
         return datetime.fromisoformat(value) if isinstance(value, str) else None
@@ -508,6 +522,8 @@ class ApiToolExecutor:
         result = self._call_endpoint(tool, cleaned)
         if fields and result.ok:
             _project_rows(result, fields)
+        elif tool.path in _ROW_LIST_PATHS and result.ok:
+            _project_default_rows(result)
         return result
 
     def _get(self, path: str, params: dict) -> tuple[int, Any]:

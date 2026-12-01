@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass, field
+from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
 from ..telemetry import span
@@ -287,6 +288,7 @@ def _summary_tool() -> ApiTool:
             "as_of_snapshot_id": "integer",
             "top_by": "string",
             "top_n": "integer",
+            "last_minutes": "integer",
         },
         param_descriptions={
             "start": "Inclusive UTC lower bound on event_time (ISO-8601).",
@@ -295,6 +297,10 @@ def _summary_tool() -> ApiTool:
             "as_of_snapshot_id": "Summarize a specific snapshot via time-travel.",
             "top_by": "Column to rank aircraft by (default baro_altitude).",
             "top_n": "How many top aircraft to return (default 5, max 20).",
+            "last_minutes": (
+                "Only the last N minutes, ending at the newest event_time in the data. Use this "
+                "for 'in the last N minutes' instead of guessing start and end."
+            ),
         },
         param_enums={"top_by": list(_SUMMARY_COLUMNS)},
     )
@@ -438,6 +444,13 @@ def _project_rows(result: ToolResult, fields: list[str]) -> None:
     result.params = {**result.params, "fields": fields}
 
 
+def _parse_time(value: Any) -> datetime | None:
+    try:
+        return datetime.fromisoformat(value) if isinstance(value, str) else None
+    except ValueError:
+        return None
+
+
 class ApiToolExecutor:
     """Runs tool calls as read-only HTTP GETs against the read API and normalizes results."""
 
@@ -567,10 +580,7 @@ class ApiToolExecutor:
         query = {k: params[k] for k in keys if k in params}
         query["limit"] = self._max_limit
         unit, (low, high) = _SUMMARY_COLUMNS[column]
-        rows = 0
-        implausible: dict[str, dict] = {}  # icao24 -> a row whose value is out of range
-        best: dict[str, dict] = {}  # icao24 -> that aircraft's row with the highest value
-        seen: set[str] = set()
+        fetched: list[dict] = []
         snapshot_id = None
         complete = False
         query["offset"] = 0
@@ -595,20 +605,41 @@ class ApiToolExecutor:
             if not items:  # only an empty page proves the end: the server may cap pages lower
                 complete = True
                 break
-            rows += len(items)
+            fetched += items
             query["offset"] += len(items)
-            for row in items:
-                aircraft = row.get("icao24")
-                if aircraft is None:
-                    continue
-                seen.add(aircraft)
-                value = row.get(column)
-                if value is not None and not low <= value <= high:
-                    implausible[aircraft] = row
-                elif value is not None and (
-                    aircraft not in best or value > best[aircraft][column]
-                ):
-                    best[aircraft] = row
+        window = None
+        if params.get("last_minutes") and not complete:
+            # /flights is ordered oldest first, so a capped scan never saw the newest rows.
+            return ToolResult(
+                SUMMARY_TOOL_NAME, endpoint, params, ok=False, snapshot_id=snapshot_id,
+                error=(
+                    f"the snapshot has more than {len(fetched)} rows, so the newest event time is "
+                    "unknown; pass start and end (e.g. from the snapshots tool) instead"
+                ),
+            )
+        if params.get("last_minutes"):
+            times = [t for r in fetched if (t := _parse_time(r.get("event_time")))]
+            if times:
+                newest = max(times)
+                oldest = newest - timedelta(minutes=int(params["last_minutes"]))
+                fetched = [
+                    r for r in fetched if (t := _parse_time(r.get("event_time"))) and t >= oldest
+                ]
+                window = {"start": oldest.isoformat(), "end": newest.isoformat()}
+        rows = len(fetched)
+        implausible: dict[str, dict] = {}  # icao24 -> a row whose value is out of range
+        best: dict[str, dict] = {}  # icao24 -> that aircraft's row with the highest value
+        seen: set[str] = set()
+        for row in fetched:
+            aircraft = row.get("icao24")
+            if aircraft is None:
+                continue
+            seen.add(aircraft)
+            value = row.get(column)
+            if value is not None and not low <= value <= high:
+                implausible[aircraft] = row
+            elif value is not None and (aircraft not in best or value > best[aircraft][column]):
+                best[aircraft] = row
         ranked = sorted(best.values(), key=lambda r: r[column], reverse=True)[:top_n]
         def brief(r: dict) -> dict:
             return {k: r.get(k) for k in ("icao24", "callsign", column, "event_time")}
@@ -623,6 +654,8 @@ class ApiToolExecutor:
             "aircraft_without_value": len(seen - best.keys() - implausible.keys()),
             "complete": complete,
         }
+        if window:
+            summary["window"] = window
         if implausible:
             summary["excluded_implausible"] = {
                 "plausible_range": [low, high],

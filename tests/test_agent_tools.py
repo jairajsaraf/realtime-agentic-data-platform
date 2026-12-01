@@ -466,3 +466,33 @@ def test_summarize_flights_keeps_implausible_values_out_of_the_ranking():
     excluded = data["excluded_implausible"]
     assert excluded["aircraft"] == 1 and excluded["rows"][0]["baro_altitude"] == 32766.0
     assert data["distinct_aircraft"] == 3 and data["aircraft_without_value"] == 0
+
+
+def test_summarize_flights_last_minutes_anchors_on_the_newest_event_time():
+    rows = [
+        {"icao24": "old", "baro_altitude": 12000.0, "event_time": "2026-12-01T09:00:00Z"},
+        {"icao24": "new1", "baro_altitude": 9000.0, "event_time": "2026-12-01T10:20:00Z"},
+        {"icao24": "new2", "baro_altitude": 8000.0, "event_time": "2026-12-01T10:30:00Z"},
+    ]
+    handler, calls = _paged_flights(rows)
+    executor = ApiToolExecutor("http://test", _client(handler), static_registry())
+    data = executor.execute(SUMMARY_TOOL_NAME, {"last_minutes": 15}).data
+    assert (data["rows"], data["distinct_aircraft"]) == (2, 2)
+    assert data["top"][0]["icao24"] == "new1"  # "old" is higher but outside the window
+    assert data["window"] == {
+        "start": "2026-12-01T10:15:00+00:00",
+        "end": "2026-12-01T10:30:00+00:00",
+    }
+    assert "start" not in calls[0] and "last_minutes" not in calls[0]
+
+
+def test_summarize_flights_last_minutes_refuses_a_capped_scan(monkeypatch):
+    import rtdp.agent.tools as tools
+
+    monkeypatch.setattr(tools, "_SUMMARY_MAX_PAGES", 1)
+    rows = [{"icao24": f"x{i}", "event_time": "2026-12-01T10:00:00Z"} for i in range(20)]
+    executor = ApiToolExecutor(
+        "http://test", _client(_paged_flights(rows)[0]), static_registry(), max_limit=10
+    )
+    result = executor.execute(SUMMARY_TOOL_NAME, {"last_minutes": 15})
+    assert result.ok is False and "pass start and end" in result.error

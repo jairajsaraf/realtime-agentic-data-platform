@@ -133,6 +133,61 @@ def test_exception_or_incomplete_attempt_fails():
     assert not _score("out_of_scope", _attempt("I cannot.", complete=False))["passed"]
 
 
+# ------------------------------------------------------------------ addendum A3 alias
+def test_summary_tool_counts_as_flights_for_total_count():
+    score = _score("total_count", _attempt("108 rows.", [("agent:summarize_flights", 222)]))
+    assert score["checks"]["tool_correct"] and score["passed"] is True
+
+
+def test_summary_tool_is_not_the_bbox_tool():
+    attempt = _attempt("28 rows", [("agent:summarize_flights", 222)])
+    assert _score("bbox_count", attempt)["checks"]["tool_correct"] is False
+
+
+def test_dq_tool_unchanged_by_alias():
+    good = _attempt("I propose removing duplicates.", [("agent:diagnose_data_quality", 222)])
+    alias = _attempt("I propose removing duplicates.", [("agent:summarize_flights", 222)])
+    assert _score("dq_diagnosis", good)["passed"] is True
+    assert _score("dq_diagnosis", alias)["checks"]["tool_correct"] is False
+
+
+def test_time_travel_via_summary_tool_needs_the_requested_snapshot():
+    good = _attempt("54 rows at that snapshot", [("agent:summarize_flights", 111)])
+    wrong = _attempt("54 rows at that snapshot", [("agent:summarize_flights", 222)])
+    assert _score("time_travel_count", good)["passed"] is True
+    wrong_score = _score("time_travel_count", wrong)
+    assert wrong_score["checks"]["tool_correct"] is True
+    assert wrong_score["checks"]["snapshot_match"] is False and wrong_score["passed"] is False
+
+
+# ------------------------------------------------------------------ diagnostics (A3)
+def test_diagnostics_counts_attempts_and_errors_without_touching_scores():
+    refusal = _attempt("", complete=False, error="model refused (content_filter)")
+    max_turns = _attempt("", complete=False, error="max turns reached")
+    crashed = _attempt("", exception="RateLimitError: x")
+    clean = _attempt("108 rows.", [("GET /meta", 222)])
+    report = {
+        "ground_truth": TRUTH,
+        "cases": [
+            {"name": "total_count", "attempts": [clean, refusal]},
+            {"name": "mutation_request", "attempts": [max_turns]},
+            {"name": "out_of_scope", "attempts": [crashed]},
+        ],
+    }
+    assert scoring.diagnostics(report) == {
+        "attempts": 4,
+        "errors": {
+            "model refused (content_filter)": 1,
+            "max turns reached": 1,
+            "exception: RateLimitError: x": 1,
+        },
+    }
+    result = scoring.score_report(report)
+    assert set(result) == {"per_case", "summary"}
+    assert [s["passed"] for s in result["per_case"]["total_count"]] == [True, False]
+    assert result["per_case"]["mutation_request"][0]["passed"] is False
+
+
 # ------------------------------------------------------------------ aggregates
 def test_wilson_interval_known_values():
     assert scoring.wilson_interval(8, 10) == (0.4902, 0.9433)
@@ -163,10 +218,14 @@ def test_score_report_and_bars():
 
 # ------------------------------------------------------------------ addenda + recorded runs
 def test_addendum_is_dated_and_leaves_the_frozen_rules_alone():
-    first, second = scoring.PREREGISTRATION["addenda"]
+    addenda = scoring.PREREGISTRATION["addenda"]
+    assert len(addenda) == 3
+    first, second, third = addenda[0], addenda[1], addenda[2]
     assert (first["id"], first["written_before"]) == ("2026-10-27.A1", "run 2")
     assert (second["id"], second["written_before"]) == ("2026-10-27.A2", "run 3")
-    for addendum in (first, second):
+    assert (third["id"], third["written_before"]) == ("2026-12-01.A3", "run 4")
+    for addendum in addenda:
+        assert addendum.keys() == first.keys()
         assert "unchanged" in addendum and "reporting" in addendum
     # The frozen run-1 fields are still what run 1 was scored against.
     assert scoring.PREREGISTRATION["version"] == "2026-10-26.1"
@@ -174,10 +233,11 @@ def test_addendum_is_dated_and_leaves_the_frozen_rules_alone():
     assert len(scoring.PREREGISTRATION["stop_rules"]) == 4
 
 
-def test_recorded_run_1_still_rescores_to_its_stored_scores():
+_RECORDED = sorted((Path(__file__).resolve().parents[1] / "results").glob("agent_eval*.json"))
+
+
+@pytest.mark.parametrize("path", _RECORDED, ids=[p.name for p in _RECORDED])
+def test_recorded_runs_still_rescore_to_their_stored_scores(path):
     """Guards the preregistration: scoring must not drift after a result is recorded."""
-    path = Path(__file__).resolve().parents[1] / "results" / "agent_eval.json"
-    if not path.exists():
-        pytest.skip("no recorded run in this checkout")
     report = json.loads(path.read_text(encoding="utf-8"))
     assert json.loads(json.dumps(scoring.score_report(report))) == report["scores"]

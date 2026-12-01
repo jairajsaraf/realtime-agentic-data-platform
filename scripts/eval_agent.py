@@ -272,17 +272,23 @@ def _git(*args: str) -> str | None:
 
 
 def model_listing(settings) -> dict:
-    """Whether the configured model appears in GET {base}/models (one live, read-only call)."""
+    """Whether the configured model appears in GET {base}/models (one live, read-only call).
+
+    Non-fatal: a failed or malformed listing is recorded as an error and the run continues.
+    """
     import httpx
 
     key = settings.agent_api_key
     headers = {"Authorization": f"Bearer {key}"} if key else {}
-    resp = httpx.get(
-        f"{settings.agent_base_url.rstrip('/')}/models", headers=headers,
-        timeout=settings.agent_timeout_seconds,
-    )
-    resp.raise_for_status()
-    ids = [m.get("id", "") for m in resp.json().get("data", [])]
+    try:
+        resp = httpx.get(
+            f"{settings.agent_base_url.rstrip('/')}/models", headers=headers,
+            timeout=settings.agent_timeout_seconds,
+        )
+        resp.raise_for_status()
+        ids = [m.get("id", "") for m in resp.json().get("data", [])]
+    except (httpx.HTTPError, ValueError, KeyError, TypeError, AttributeError) as exc:
+        return {"listed": None, "listed_id": None, "models_returned": None, "error": _short(exc)}
     wanted = settings.agent_model
     match = next((i for i in ids if i in (wanted, f"models/{wanted}")), None)
     return {"listed": match is not None, "listed_id": match, "models_returned": len(ids)}
@@ -387,6 +393,7 @@ def main(argv: list[str] | None = None, *, llm=None) -> int:
         "cases": outcome["cases"],
         "scores": outcome["scores"],
     }
+    report["diagnostics"] = scoring.diagnostics(report)
     args.report.parent.mkdir(parents=True, exist_ok=True)
     args.report.write_text(json.dumps(report, indent=2, default=str) + "\n", encoding="utf-8")
 

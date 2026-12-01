@@ -373,6 +373,23 @@ def test_fields_accepts_a_comma_string_and_rejects_unknown_columns():
         assert result.ok is False and "must be a list" in result.error
 
 
+def test_rows_without_fields_are_cut_to_the_default_columns():
+    def handler(request):
+        row = {"icao24": "a0", "callsign": "C0", "baro_altitude": 1.0, "ingest_batch_id": "b",
+               "squawk": "1000", "source_name": "opensky_live"}
+        return httpx.Response(200, json={"snapshot_id": 1, "count": 1, "items": [row]})
+
+    executor = ApiToolExecutor("http://test", _client(handler), static_registry())
+    for tool in ("flights", "flights_bbox"):
+        args = {} if tool == "flights" else {
+            "min_lat": 0, "max_lat": 1, "min_lon": 0, "max_lon": 1}
+        result = executor.execute(tool, args)
+        assert result.ok is True, result.error
+        assert result.data["items"] == [{"icao24": "a0", "callsign": "C0", "baro_altitude": 1.0}]
+    explicit = executor.execute("flights", {"fields": ["squawk"]})
+    assert explicit.data["items"] == [{"squawk": "1000"}]
+
+
 def test_only_row_listing_tools_advertise_fields():
     defs = {d["function"]["name"]: d["function"]["parameters"]["properties"]
             for d in static_registry().definitions()}

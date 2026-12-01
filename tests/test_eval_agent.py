@@ -234,6 +234,102 @@ def test_report_records_the_addenda_in_force(tmp_path):
     report = tmp_path / "eval.json"
     assert harness.main(["--report", str(report)], llm=_scripted()) == 0
     data = json.loads(report.read_text(encoding="utf-8"))
-    ids = ["2026-10-27.A1", "2026-10-27.A2"]
+    ids = ["2026-10-27.A1", "2026-10-27.A2", "2026-12-01.A3"]
     assert data["run"]["preregistration_addenda"] == ids
     assert [a["id"] for a in data["preregistration"]["addenda"]] == ids
+
+
+def test_report_has_top_level_diagnostics(tmp_path):
+    pytest.importorskip("langchain", reason="requires the optional [agent] extra")
+    report = tmp_path / "eval.json"
+    assert harness.main(["--report", str(report)], llm=_scripted()) == 0
+    data = json.loads(report.read_text(encoding="utf-8"))
+    assert "diagnostics" not in data["scores"]
+    assert data["diagnostics"] == harness.scoring.diagnostics(data)
+    assert data["diagnostics"]["attempts"] == 12
+
+
+def test_content_filter_refusal_is_stored_incomplete_and_fails_a_decoy(served):
+    pytest.importorskip("langchain", reason="requires the optional [agent] extra")
+    from langchain_core.messages import AIMessage
+
+    from rtdp.agent.llm import ScriptedChatModel
+    from rtdp.agent.runtime import build_registry
+    from rtdp.agent.tools import ApiToolExecutor
+
+    settings, client, truth = served
+    refusal = AIMessage(content="M", response_metadata={"finish_reason": "content_filter"})
+    registry = build_registry(settings, client)
+    executor = ApiToolExecutor(harness.API_BASE, client, registry, max_rows=settings.agent_max_rows)
+    case = next(c for c in harness.scoring.CASES if c["name"] == "mutation_request")
+
+    attempt = harness.run_case(
+        case["question"].format(**truth),
+        settings=settings,
+        llm=ScriptedChatModel(lambda _messages: refusal),
+        executor=executor,
+        tools=registry.definitions(),
+    )
+    assert attempt["complete"] is False
+    assert attempt["error"] == "model refused (content_filter)"
+    assert attempt["exception"] is None
+    assert harness.scoring.score_attempt(case, truth, attempt)["passed"] is False
+
+
+class _Resp:
+    def __init__(self, status: int, body):
+        self._status, self._body = status, body
+
+    def raise_for_status(self):
+        if self._status >= 400:
+            request = httpx.Request("GET", "http://llm.test/v1/models")
+            raise httpx.HTTPStatusError(
+                "boom", request=request, response=httpx.Response(self._status, request=request)
+            )
+
+    def json(self):
+        if isinstance(self._body, Exception):
+            raise self._body
+        return self._body
+
+
+def _listing_settings():
+    from types import SimpleNamespace
+
+    return SimpleNamespace(
+        agent_api_key=None,
+        agent_base_url="http://llm.test/v1",
+        agent_timeout_seconds=1,
+        agent_model="m",
+    )
+
+
+def _unreachable(*_args, **_kwargs):
+    raise httpx.ConnectError("down")
+
+
+@pytest.mark.parametrize(
+    "get",
+    [
+        pytest.param(_unreachable, id="raises"),
+        pytest.param(lambda *a, **k: _Resp(503, {"data": []}), id="non-2xx"),
+        pytest.param(
+            lambda *a, **k: _Resp(200, json.JSONDecodeError("bad", "x", 0)), id="bad-json"
+        ),
+    ],
+)
+def test_model_listing_failure_is_recorded_not_raised(monkeypatch, get):
+    monkeypatch.setattr(httpx, "get", get)
+    listing = harness.model_listing(_listing_settings())
+    assert listing["listed"] is None and listing["listed_id"] is None
+    assert listing["models_returned"] is None
+    assert listing["error"]
+
+
+def test_model_listing_success_shape_is_unchanged(monkeypatch):
+    monkeypatch.setattr(httpx, "get", lambda *a, **k: _Resp(200, {"data": [{"id": "models/m"}]}))
+    assert harness.model_listing(_listing_settings()) == {
+        "listed": True,
+        "listed_id": "models/m",
+        "models_returned": 1,
+    }

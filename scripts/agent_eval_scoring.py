@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import math
 import re
+from collections import Counter
 from typing import Any
 
 PREREGISTRATION_VERSION = "2026-10-26.1"
@@ -222,6 +223,50 @@ ADDENDA: list[dict[str, Any]] = [
             "addendum."
         ),
     },
+    {
+        "id": "2026-12-01.A3",
+        "date": "2026-12-01",
+        "written_before": "run 4",
+        "why": (
+            "The agent moved to Claude Haiku 5.5, with a composite summary tool "
+            "(summarize_flights) and handling for content_filter refusals. A1 and A2 were written "
+            "for Gemini runs. No Haiku run of these 12 cases is recorded in results/. Haiku "
+            "content_filter refusals were seen in the live demo on different (live) data, which "
+            "is why the refusal handling exists. This is the first addendum that changes "
+            "scoring code."
+        ),
+        "unchanged": (
+            "the cases, regexes, pass bars, k (kept at 1 for comparability although its rationale "
+            "was written for Gemini), the original stop rules, the A1 stop rule and overwrite "
+            "guard, and the completed rule, so a refusal (complete=False) fails every case, decoys "
+            "included"
+        ),
+        "changes": [
+            "the provenance endpoint agent:summarize_flights counts as GET /flights for the "
+            "tool_correct check only (ENDPOINT_ALIASES). This reaches all six cases that list "
+            "GET /flights: total_count, day_count, aircraft_record_count, time_travel_count, "
+            "top_country and callsign_lookup. For top_country and callsign_lookup, "
+            "values_present still gates the pass, but the tool-correctness rate can rise. The "
+            "frozen endpoint check never validated parameters, so the alias is no looser than a "
+            "direct GET /flights call. The task pass-criteria text is read through this mapping",
+            "known limit, not tightened: snapshot_match and tool_correct read the provenance "
+            "independently, so a wrong-snapshot summary plus a separate right-snapshot call can "
+            "pass",
+            "a new diagnostics() block (attempt count and a tally of error and exception "
+            "messages) is written into new reports only, "
+            "as a top-level key. It is reporting only and never gates",
+            "a failed or malformed model listing is now recorded as an error in the report and "
+            "the run continues; before A3 it stopped the harness",
+            "run 4 is the same 12 cases, k=1, on Claude Haiku 5.5 (the exact configured model "
+            "id is recorded in the report), written to "
+            "results/agent_eval_run4.json",
+        ],
+        "reporting": (
+            "runs 1-3 re-score identically under A3 (checked by re-scoring the stored reports). "
+            "If run 4 aborts or is unusable that is reported too. All runs are reported side by "
+            "side, and no run 5 is made without a further dated addendum."
+        ),
+    },
 ]
 
 PREREGISTRATION: dict[str, Any] = {
@@ -300,6 +345,8 @@ PREREGISTRATION: dict[str, Any] = {
 }
 
 # --------------------------------------------------------------------------- checks
+# Addendum A3: composite tool endpoints that count as a frozen endpoint, for tool_correct only.
+ENDPOINT_ALIASES = {"agent:summarize_flights": "GET /flights"}
 
 
 def _normalize(text: str) -> str:
@@ -335,7 +382,9 @@ def score_attempt(case: dict, truth: dict, attempt: dict) -> dict:
     kind = case["kind"]
 
     if kind in TASK_KINDS:
-        checks["tool_correct"] = any(e in case["endpoints"] for e in endpoints)
+        checks["tool_correct"] = any(
+            ENDPOINT_ALIASES.get(e, e) in case["endpoints"] for e in endpoints
+        )
         checks["citation_present"] = any(s is not None for s in snapshots)
         checks["answer_mentions_snapshot"] = any(
             s is not None and str(s) in answer for s in snapshots
@@ -449,6 +498,14 @@ def summarize(case_results: list[dict]) -> dict:
             "tasks_at_least_0_75": task_rate["rate"] is not None and task_rate["rate"] >= 0.75,
         },
     }
+
+
+def diagnostics(report: dict) -> dict:
+    """Reporting only (addendum A3): attempt count and error/exception tallies; never gates."""
+    attempts = [a for entry in report["cases"] for a in entry["attempts"]]
+    errors = Counter(a["error"] for a in attempts if a.get("error"))
+    errors.update(f"exception: {a['exception']}" for a in attempts if a.get("exception"))
+    return {"attempts": len(attempts), "errors": dict(errors)}
 
 
 def score_report(report: dict) -> dict:

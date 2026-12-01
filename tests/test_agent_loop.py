@@ -124,6 +124,23 @@ def test_max_turns_guard_returns_incomplete():
     assert len(executor.calls) == 3
 
 
+def test_content_filter_reply_is_incomplete_not_an_answer():
+    script = [
+        _calls(("c1", "flights", {})),
+        AIMessage(content="M", response_metadata={"finish_reason": "content_filter"}),
+    ]
+    executor = _FakeExecutor(
+        {"flights": ToolResult("flights", "GET /flights", {}, ok=True, snapshot_id=1, data={})}
+    )
+    result = _run("q", ScriptedChatModel(script), executor)
+
+    assert result.complete is False
+    assert result.error == "model refused (content_filter)"
+    assert result.answer == "Stopped: the model declined to answer."
+    assert result.turns == 2
+    assert "GET /flights @ snapshot 1" in result.citation_line()
+
+
 def test_tool_call_budget_caps_executions_within_one_response():
     # One assistant message emits 3 tool calls; the budget of 2 must stop the 3rd from executing.
     script = [

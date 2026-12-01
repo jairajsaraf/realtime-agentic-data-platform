@@ -206,7 +206,9 @@ $env:RTDP_AGENT_API_KEY  = "<your key>"
 #   $env:RTDP_AGENT_TIMEOUT_SECONDS
 #   $env:RTDP_AGENT_EXTRA_BODY (JSON merged into each request; for Claude via Anthropic's
 #     OpenAI-compatible endpoint use '{"thinking": {"type": "disabled"}}' and
-#     RTDP_AGENT_TEMPERATURE=1 — with thinking on, the final answer timed out or came back garbled)
+#     RTDP_AGENT_TEMPERATURE=1 — with thinking on, large tool results can time out. Short
+#     fragment answers were Haiku safety refusals (finish_reason content_filter), not thinking;
+#     the agent now reports those as incomplete)
 ```
 
 ### 3. Ask (one-shot) or run interactively (from a second shell)

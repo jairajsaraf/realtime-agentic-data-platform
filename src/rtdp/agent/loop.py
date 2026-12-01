@@ -44,6 +44,7 @@ if TYPE_CHECKING:
 
 _TOOL_BUDGET_ANSWER = "Stopped: reached the per-question tool-call budget."
 _TURN_BUDGET_ANSWER = "Stopped: reached the tool-call budget before producing a final answer."
+_REFUSAL_ANSWER = "Stopped: the model declined to answer."
 _ALL_TOOLS_KEY = "__all__"  # ToolCallLimitMiddleware's count key when no tool_name filter is set
 
 
@@ -250,6 +251,17 @@ def run_agent(
             tokens=guard.tokens,
         )
     reply = guard.last_reply
+    # OpenAI-compatible endpoints report a safety refusal as finish_reason "content_filter"; the
+    # text is then a cut-off fragment, not an answer.
+    if reply is not None and reply.response_metadata.get("finish_reason") == "content_filter":
+        return AgentResult(
+            answer=_REFUSAL_ANSWER,
+            provenance=provenance,
+            turns=guard.turns,
+            complete=False,
+            error="model refused (content_filter)",
+            tokens=guard.tokens,
+        )
     if reply is not None and not reply.tool_calls:
         return AgentResult(
             answer=_reply_text(reply),

@@ -9,6 +9,7 @@ import pytest
 
 from rtdp.agent.tools import (
     DIAGNOSE_TOOL_NAME,
+    SUMMARY_TOOL_NAME,
     ApiToolExecutor,
     build_registry_from_openapi,
     static_registry,
@@ -64,7 +65,9 @@ def _noop_executor() -> ApiToolExecutor:
 # ---------------------------------------------------------------- tool definitions
 def test_build_registry_from_openapi_names_and_params():
     registry = build_registry_from_openapi(OPENAPI)
-    assert set(registry.names()) == {"health", "flights", "flights_bbox", DIAGNOSE_TOOL_NAME}
+    assert set(registry.names()) == {
+        "health", "flights", "flights_bbox", DIAGNOSE_TOOL_NAME, SUMMARY_TOOL_NAME,
+    }
 
     flights = registry.get("flights")
     assert flights.path == "/flights"
@@ -95,7 +98,7 @@ def test_snapshot_ids_are_advertised_as_digit_strings():
             advertised += 1
             assert props["as_of_snapshot_id"]["type"] == "string"
             assert "digits" in props["as_of_snapshot_id"]["description"]
-    assert advertised == 4  # flights, flights_bbox, stats, diagnose
+    assert advertised == 5  # flights, flights_bbox, stats, diagnose, summarize
     assert registry.get("flights").param_types["as_of_snapshot_id"] == "integer"  # parsed exactly
 
 
@@ -133,6 +136,7 @@ def test_static_registry_mirrors_endpoints():
         "snapshots",
         "meta",
         DIAGNOSE_TOOL_NAME,
+        SUMMARY_TOOL_NAME,
     }
 
 
@@ -375,3 +379,75 @@ def test_only_row_listing_tools_advertise_fields():
     assert defs["flights"]["fields"]["type"] == "array"
     assert defs["flights_bbox"]["fields"]["type"] == "array"
     assert "fields" not in defs["snapshots"] and "fields" not in defs["stats_flights_per_interval"]
+
+
+def _paged_flights(rows, snapshot_id=7):
+    """A /flights stub that pages ``rows`` by limit/offset and records each request."""
+    calls = []
+
+    def handler(request):
+        params = dict(request.url.params)
+        calls.append(params)
+        offset, limit = int(params["offset"]), int(params["limit"])
+        items = rows[offset : offset + limit]
+        return httpx.Response(
+            200, json={"snapshot_id": snapshot_id, "count": len(items), "items": items}
+        )
+
+    return handler, calls
+
+
+def test_summarize_flights_counts_exactly_across_pages():
+    rows = [
+        {"icao24": f"a{i % 25}", "callsign": f"C{i % 25}", "baro_altitude": float(i % 25),
+         "event_time": "t"}
+        for i in range(60)
+    ]
+    rows.append({"icao24": "zz", "callsign": None, "baro_altitude": None, "event_time": "t"})
+    handler, calls = _paged_flights(rows)
+    executor = ApiToolExecutor(
+        "http://test", _client(handler), static_registry(), default_limit=10, max_limit=20
+    )
+    result = executor.execute(SUMMARY_TOOL_NAME, {"start": "s", "top_n": 2})
+    assert result.ok is True and result.snapshot_id == 7
+    data = result.data
+    assert (data["rows"], data["distinct_aircraft"], data["complete"]) == (61, 26, True)
+    assert [t["icao24"] for t in data["top"]] == ["a24", "a23"]
+    assert data["top"][0]["baro_altitude"] == 24.0
+    assert data["aircraft_without_value"] == 1
+    assert [c["offset"] for c in calls] == ["0", "20", "40", "60", "61"]
+    assert "as_of_snapshot_id" not in calls[0]
+    assert all(c["as_of_snapshot_id"] == "7" for c in calls[1:])  # later pages pinned
+
+
+def test_summarize_flights_reports_a_capped_scan_as_incomplete(monkeypatch):
+    import rtdp.agent.tools as tools
+
+    monkeypatch.setattr(tools, "_SUMMARY_MAX_PAGES", 2)
+    handler, _ = _paged_flights([{"icao24": f"x{i}", "baro_altitude": 1.0} for i in range(50)])
+    executor = ApiToolExecutor("http://test", _client(handler), static_registry(), max_limit=10)
+    data = executor.execute(SUMMARY_TOOL_NAME, {}).data
+    assert (data["rows"], data["complete"]) == (20, False) and "narrow the window" in data["note"]
+
+
+def test_summarize_flights_rejects_an_unknown_column():
+    executor = ApiToolExecutor("http://test", _client(_paged_flights([])[0]), static_registry())
+    result = executor.execute(SUMMARY_TOOL_NAME, {"top_by": "latitude"})
+    assert result.ok is False and "top_by" in result.error
+
+
+def test_summarize_flights_handles_a_server_page_cap_below_the_agent_limit():
+    rows = [{"icao24": f"x{i}", "baro_altitude": float(i)} for i in range(25)]
+    inner, calls = _paged_flights(rows)
+
+    def server_caps_at_10(request):
+        url = request.url.copy_set_param("limit", min(int(request.url.params["limit"]), 10))
+        return inner(httpx.Request("GET", url))
+
+    executor = ApiToolExecutor(
+        "http://test", _client(server_caps_at_10), static_registry(), max_limit=1000
+    )
+    data = executor.execute(SUMMARY_TOOL_NAME, {}).data
+    assert (data["rows"], data["distinct_aircraft"], data["complete"]) == (25, 25, True)
+    assert data["top"][0]["icao24"] == "x24"
+    assert [c["offset"] for c in calls] == ["0", "10", "20", "25"]

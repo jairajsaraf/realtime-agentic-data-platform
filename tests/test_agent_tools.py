@@ -415,7 +415,7 @@ def test_summarize_flights_counts_exactly_across_pages():
     assert [t["icao24"] for t in data["top"]] == ["a24", "a23"]
     assert data["top"][0]["baro_altitude"] == 24.0
     assert data["aircraft_without_value"] == 1
-    assert [c["offset"] for c in calls] == ["0", "20", "40", "60"]
+    assert [c["offset"] for c in calls] == ["0", "20", "40", "60", "61"]
     assert "as_of_snapshot_id" not in calls[0]
     assert all(c["as_of_snapshot_id"] == "7" for c in calls[1:])  # later pages pinned
 
@@ -434,3 +434,20 @@ def test_summarize_flights_rejects_an_unknown_column():
     executor = ApiToolExecutor("http://test", _client(_paged_flights([])[0]), static_registry())
     result = executor.execute(SUMMARY_TOOL_NAME, {"top_by": "latitude"})
     assert result.ok is False and "top_by" in result.error
+
+
+def test_summarize_flights_handles_a_server_page_cap_below_the_agent_limit():
+    rows = [{"icao24": f"x{i}", "baro_altitude": float(i)} for i in range(25)]
+    inner, calls = _paged_flights(rows)
+
+    def server_caps_at_10(request):
+        url = request.url.copy_set_param("limit", min(int(request.url.params["limit"]), 10))
+        return inner(httpx.Request("GET", url))
+
+    executor = ApiToolExecutor(
+        "http://test", _client(server_caps_at_10), static_registry(), max_limit=1000
+    )
+    data = executor.execute(SUMMARY_TOOL_NAME, {}).data
+    assert (data["rows"], data["distinct_aircraft"], data["complete"]) == (25, 25, True)
+    assert data["top"][0]["icao24"] == "x24"
+    assert [c["offset"] for c in calls] == ["0", "10", "20", "25"]

@@ -563,8 +563,8 @@ class ApiToolExecutor:
         seen: set[str] = set()
         snapshot_id = None
         complete = False
-        for page in range(_SUMMARY_MAX_PAGES):
-            query["offset"] = page * self._max_limit
+        query["offset"] = 0
+        for _ in range(_SUMMARY_MAX_PAGES):
             try:
                 status, data = self._get(_FLIGHTS_PATH, query)
             except Exception as exc:  # surface transport errors to the model/CLI
@@ -582,7 +582,11 @@ class ApiToolExecutor:
                 if snapshot_id is not None:
                     query["as_of_snapshot_id"] = snapshot_id
             items = data.get("items") or []
+            if not items:  # only an empty page proves the end: the server may cap pages lower
+                complete = True
+                break
             rows += len(items)
+            query["offset"] += len(items)
             for row in items:
                 aircraft = row.get("icao24")
                 if aircraft is None:
@@ -593,9 +597,6 @@ class ApiToolExecutor:
                     aircraft not in best or value > best[aircraft][column]
                 ):
                     best[aircraft] = row
-            if len(items) < self._max_limit:
-                complete = True
-                break
         ranked = sorted(best.values(), key=lambda r: r[column], reverse=True)[:top_n]
         summary = {
             "endpoint": f"GET {_FLIGHTS_PATH}",

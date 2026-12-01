@@ -35,7 +35,15 @@ READ_PATH_ALLOWLIST: tuple[str, ...] = (
 
 DIAGNOSE_TOOL_NAME = "diagnose_data_quality"
 SUMMARY_TOOL_NAME = "summarize_flights"
-_SUMMARY_COLUMNS = ["baro_altitude", "geo_altitude", "velocity", "vertical_rate"]
+# Column -> (unit, plausible range). OpenSky reports metres and m/s. Values outside the range are
+# kept out of the ranking and listed instead: live feeds carry sentinels such as 32,766 m.
+# ponytail: fixed bounds (20 km is above any airliner or business-jet ceiling); widen if needed.
+_SUMMARY_COLUMNS = {
+    "baro_altitude": ("m", (-500.0, 20000.0)),
+    "geo_altitude": ("m", (-500.0, 20000.0)),
+    "velocity": ("m/s", (0.0, 400.0)),
+    "vertical_rate": ("m/s", (-150.0, 150.0)),
+}
 _SUMMARY_MAX_PAGES = 20  # ponytail: caps one summary at 20 API pages; reported as complete=False
 _FLIGHTS_PATH = "/flights"
 # Row-listing endpoints get an agent-side ``fields`` option: the executor projects each row to
@@ -552,13 +560,15 @@ class ApiToolExecutor:
         if column not in _SUMMARY_COLUMNS:
             return ToolResult(
                 SUMMARY_TOOL_NAME, endpoint, params, ok=False,
-                error=f"top_by must be one of {_SUMMARY_COLUMNS}",
+                error=f"top_by must be one of {list(_SUMMARY_COLUMNS)}",
             )
         top_n = max(1, min(int(params.get("top_n") or 5), 20))
         keys = ("start", "end", "icao24", "as_of_snapshot_id")
         query = {k: params[k] for k in keys if k in params}
         query["limit"] = self._max_limit
+        unit, (low, high) = _SUMMARY_COLUMNS[column]
         rows = 0
+        implausible: dict[str, dict] = {}  # icao24 -> a row whose value is out of range
         best: dict[str, dict] = {}  # icao24 -> that aircraft's row with the highest value
         seen: set[str] = set()
         snapshot_id = None
@@ -593,22 +603,32 @@ class ApiToolExecutor:
                     continue
                 seen.add(aircraft)
                 value = row.get(column)
-                if value is not None and (
+                if value is not None and not low <= value <= high:
+                    implausible[aircraft] = row
+                elif value is not None and (
                     aircraft not in best or value > best[aircraft][column]
                 ):
                     best[aircraft] = row
         ranked = sorted(best.values(), key=lambda r: r[column], reverse=True)[:top_n]
+        def brief(r: dict) -> dict:
+            return {k: r.get(k) for k in ("icao24", "callsign", column, "event_time")}
+
         summary = {
             "endpoint": f"GET {_FLIGHTS_PATH}",
             "rows": rows,
             "distinct_aircraft": len(seen),
             "top_by": column,
-            "top": [
-                {k: r.get(k) for k in ("icao24", "callsign", column, "event_time")} for r in ranked
-            ],
-            "aircraft_without_value": len(seen) - len(best),
+            "unit": unit,
+            "top": [brief(r) for r in ranked],
+            "aircraft_without_value": len(seen - best.keys() - implausible.keys()),
             "complete": complete,
         }
+        if implausible:
+            summary["excluded_implausible"] = {
+                "plausible_range": [low, high],
+                "rows": [brief(r) for r in list(implausible.values())[:5]],
+                "aircraft": len(implausible),
+            }
         if not complete:
             summary["note"] = f"stopped after {rows} rows; narrow the window for an exact answer"
         return ToolResult(

@@ -1266,8 +1266,9 @@ names as the Space (`deploy/hf-space/README.md`): `RTDP_DEMO_DATA_MODE=opensky`,
 the frontend's), `RTDP_AGENT_BASE_URL`, `RTDP_AGENT_MODEL`, `RTDP_AGENT_API_KEY` (for Claude Haiku
 5.5 also `RTDP_AGENT_TEMPERATURE=1`; see section G.2), optional `RTDP_AGENT_MAX_TURNS` (the demo
 clamps it to 1–10, default 4), optional `RTDP_OTEL_*`, plus `RTDP_STREAM_INTERVAL_SECONDS=60` and `RTDP_OPENSKY_STATES_URL` set to the
-OpenSky `/states/all` URL with the bounding box `lamin=49&lamax=54&lomin=-0.5&lomax=4.5`
-(25 sq deg, the one-credit tier). `/etc/rtdp/caddy.env` holds `RTDP_PUBLIC_HOSTNAME=<hostname>`;
+OpenSky `/states/all` URL with the bounding box `lamin=29&lamax=34&lomin=-98.5&lomax=-94.5`
+(Dallas–Fort Worth, Austin and Houston in Texas; 5 x 4 = 20 sq deg, inside the one-credit
+tier of up to 25 sq deg). `/etc/rtdp/caddy.env` holds `RTDP_PUBLIC_HOSTNAME=<hostname>`;
 then `sudo systemctl enable --now caddy`.
 
 **DNS.** An A record for the chosen subdomain pointing to the VM's reserved public IP. Leave the

@@ -11,12 +11,12 @@ export default function FlightMap({ aircraft, selected, exploring, onSelect, onF
 }) {
     const root = useRef<HTMLDivElement>(null), map = useRef<L.Map | null>(null), layers = useRef<L.LayerGroup | null>(null), fitted = useRef(false);
     useEffect(() => { if (!root.current)
-        return; const m = L.map(root.current, { center: [51.5, 2], zoom: 5, zoomSnap: 0.25, zoomControl: false, scrollWheelZoom: false, dragging: false, doubleClickZoom: false, touchZoom: false, boxZoom: false, keyboard: false }); map.current = m; fitted.current = false; layers.current = L.layerGroup().addTo(m); const tiles = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 16, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors' }).addTo(m); tiles.on("tileerror", onFailure);
+        return; const m = L.map(root.current, { center: [31.5, -96.5], zoom: 6, zoomSnap: 0.25, zoomControl: false, scrollWheelZoom: false, dragging: false, doubleClickZoom: false, touchZoom: false, boxZoom: false, keyboard: false }); map.current = m; fitted.current = false; layers.current = L.layerGroup().addTo(m); const tiles = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 16, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors' }).addTo(m); tiles.on("tileerror", onFailure);
         // A new map instance (e.g. the dev StrictMode remount) starts unfitted, so the first frame frames it.
-        // Chart graticule every 2°, drawn below markers so the chart still reads when tiles fail. Fixed lat 30–70 / lon -30–40 box; widen if data leaves Europe.
+        // Chart graticule every 2°, drawn below markers so the chart still reads when tiles fail. Covers lat ±80 / all longitudes, so it does not depend on the live airspace.
         const grid = { className: "graticule", interactive: false, weight: 1 };
-        for (let lat = 30; lat <= 70; lat += 2) L.polyline([[lat, -30], [lat, 40]], grid).addTo(m);
-        for (let lon = -30; lon <= 40; lon += 2) L.polyline([[30, lon], [70, lon]], grid).addTo(m);
+        for (let lat = -80; lat <= 80; lat += 2) L.polyline([[lat, -180], [lat, 180]], grid).addTo(m);
+        for (let lon = -180; lon <= 180; lon += 2) L.polyline([[-80, lon], [80, lon]], grid).addTo(m);
         const observer = new ResizeObserver(() => m.invalidateSize()); observer.observe(root.current); return () => { observer.disconnect(); m.remove(); map.current = null; }; }, [onFailure]);
     useEffect(() => { const m = map.current; if (!m)
         return; for (const handler of [m.dragging, m.doubleClickZoom, m.touchZoom, m.boxZoom, m.keyboard])

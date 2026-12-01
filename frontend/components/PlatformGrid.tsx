@@ -12,7 +12,7 @@ const items = [
   { t: "Iceberg lakehouse", d: "Catalog-backed bronze table with schema evolution, snapshots, time travel and ingestion-time data-quality checks.", i: <IconDatabase size={18} />, c: "md:col-span-2" },
   { t: "Read-only API", d: "Typed reads, bounding-box queries and interval aggregations over the bronze table.", i: <IconApi size={18} /> },
   { t: "Evidence-first agent", d: "Answers flight questions by calling the read API as its tools, and proposes fixes without making them.", i: <IconRobot size={18} /> },
-  { t: "Synthetic aircraft", d: "Five aircraft and 155 observations in the public demo. No live provider data.", i: <IconMapPin size={18} /> },
+  { t: "Aircraft data", d: "Live OpenSky state vectors polled into the lakehouse on a timer, or a five-aircraft synthetic fixture when live mode is off.", i: <IconMapPin size={18} /> },
   { t: "Data-quality gates", d: "Failing checks abort an ingest before anything is written. Warnings are reported and the run continues.", i: <IconShieldCheck size={18} /> },
 ];
 

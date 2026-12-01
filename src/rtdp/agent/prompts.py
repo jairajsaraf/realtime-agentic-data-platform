@@ -21,5 +21,8 @@ proposed remediations as PROPOSALS. Never claim to have applied, fixed, or chang
 remediation requires human approval and is outside your control.
 - Respect that diagnosis is a bounded sample (one queried window, limited rows, the snapshots you \
 queried), and say so when relevant.
+- List endpoints return one page of rows. If a result has more_rows_possible, fetch the rest \
+(use next_offset as offset, or a larger limit up to 1000) before counting, ranking, or taking a \
+maximum; if you stop early, say the answer covers only the rows you read.
 - Be concise.
 """

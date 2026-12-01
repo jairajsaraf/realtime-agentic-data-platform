@@ -92,6 +92,7 @@ class ToolResult:
     status_code: int | None = None
     data: Any = None
     error: str | None = None
+    next_offset: int | None = None  # set when a list page came back full
 
     def to_content(self) -> str:
         payload: dict = {"endpoint": self.endpoint, "ok": self.ok, "snapshot_id": self.snapshot_id}
@@ -99,6 +100,9 @@ class ToolResult:
             payload["error"] = self.error
         else:
             payload["data"] = self.data
+        if self.next_offset is not None:
+            payload["more_rows_possible"] = True
+            payload["next_offset"] = self.next_offset
         return json.dumps(payload, default=str)
 
 
@@ -371,10 +375,15 @@ class ApiToolExecutor:
         registry: ToolRegistry,
         *,
         max_rows: int = 1000,
+        default_limit: int = 100,
+        max_limit: int = 1000,
     ) -> None:
         self._base_url = base_url.rstrip("/")
         self._client = client
         self._registry = registry
+        # The API's page sizes; a page this full may have more rows after it.
+        self._default_limit = default_limit
+        self._max_limit = max_limit
         self._max_rows = max_rows
 
     def execute(self, name: str, arguments: dict) -> ToolResult:
@@ -416,9 +425,16 @@ class ApiToolExecutor:
             return ToolResult(tool.name, endpoint, params, ok=False, error=f"request failed: {exc}")
         ok = 200 <= status < 300
         snapshot_id = _extract_snapshot_id(data)
+        next_offset = None
+        items = data.get("items") if ok and isinstance(data, dict) else None
+        if isinstance(items, list) and items:
+            page = min(params.get("limit") or self._default_limit, self._max_limit)
+            if len(items) >= page:
+                next_offset = (params.get("offset") or 0) + len(items)
         return ToolResult(
             tool.name, endpoint, params, ok=ok, status_code=status, snapshot_id=snapshot_id,
             data=data if ok else None, error=None if ok else _http_error(status, data),
+            next_offset=next_offset,
         )
 
     def _diagnose(self, params: dict) -> ToolResult:

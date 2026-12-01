@@ -79,7 +79,8 @@ def answer_question(
     try:
         registry = build_registry(settings, client)
         executor = ApiToolExecutor(
-            settings.agent_api_base_url, client, registry, max_rows=settings.agent_max_rows
+            settings.agent_api_base_url, client, registry, max_rows=settings.agent_max_rows,
+            default_limit=settings.api_default_limit, max_limit=settings.api_max_limit,
         )
         llm = llm if llm is not None else build_llm_client(settings)
         return run_agent(

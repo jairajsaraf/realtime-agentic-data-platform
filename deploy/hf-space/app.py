@@ -603,9 +603,15 @@ def create_demo_app(backend: Backend, *, answer=None, clock=time.monotonic) -> F
                 fail(429, "quota", "The demo hourly request budget is exhausted.")
             recent_runs.append(clock())
             last_started[0] = clock()
+            # RTDP_AGENT_MAX_TURNS may raise the demo's 4-turn default, up to 10.
+            turns = (
+                backend.settings.agent_max_turns
+                if "agent_max_turns" in backend.settings.model_fields_set
+                else 4
+            )
             settings = backend.settings.model_copy(
                 update={
-                    "agent_max_turns": 4,
+                    "agent_max_turns": max(1, min(turns, 10)),
                     "agent_max_tool_calls": 8,
                     "agent_timeout_seconds": 30.0,
                     "agent_max_rows": 100,

@@ -451,3 +451,18 @@ def test_summarize_flights_handles_a_server_page_cap_below_the_agent_limit():
     assert (data["rows"], data["distinct_aircraft"], data["complete"]) == (25, 25, True)
     assert data["top"][0]["icao24"] == "x24"
     assert [c["offset"] for c in calls] == ["0", "10", "20", "25"]
+
+
+def test_summarize_flights_keeps_implausible_values_out_of_the_ranking():
+    rows = [
+        {"icao24": "real", "callsign": "R1", "baro_altitude": 13716.0},
+        {"icao24": "glitch", "callsign": "G1", "baro_altitude": 32766.0},
+        {"icao24": "low", "callsign": "L1", "baro_altitude": 9000.0},
+    ]
+    executor = ApiToolExecutor("http://test", _client(_paged_flights(rows)[0]), static_registry())
+    data = executor.execute(SUMMARY_TOOL_NAME, {}).data
+    assert data["unit"] == "m"
+    assert [t["icao24"] for t in data["top"]] == ["real", "low"]
+    excluded = data["excluded_implausible"]
+    assert excluded["aircraft"] == 1 and excluded["rows"][0]["baro_altitude"] == 32766.0
+    assert data["distinct_aircraft"] == 3 and data["aircraft_without_value"] == 0

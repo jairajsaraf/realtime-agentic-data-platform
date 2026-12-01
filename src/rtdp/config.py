@@ -11,7 +11,7 @@ from __future__ import annotations
 import json
 from enum import StrEnum
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -95,6 +95,9 @@ class Settings(BaseSettings):
     agent_max_turns: int = 6  # model-turn budget per question (LLM round-trips)
     agent_max_tool_calls: int = 12  # total tool executions per question (caps multi-call fan-out)
     agent_temperature: float = 0.0  # near-deterministic generation
+    # Provider-specific request fields, merged into every chat request (JSON in the env var).
+    # E.g. Claude via Anthropic's OpenAI-compatible endpoint: {"thinking": {"type": "disabled"}}.
+    agent_extra_body: dict[str, Any] | None = None
     agent_max_rows: int = 1000  # row cap the agent requests for DQ sampling (<= api_max_limit)
 
     demo_service_token: SecretStr | None = None

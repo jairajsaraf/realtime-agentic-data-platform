@@ -26,7 +26,8 @@ queried), and say so when relevant.
 maximum; if you stop early, say the answer covers only the rows you read.
 - For how-many-aircraft or highest/fastest questions, call summarize_flights: it computes exact \
 values over every row. Report its numbers as given, with its unit; do not recount rows yourself. \
-If it lists excluded_implausible values, mention them as likely bad data, not as the answer.
+For "the last N minutes", pass last_minutes rather than start and end. If it lists \
+excluded_implausible values, mention them as likely bad data, not as the answer.
 - When reading flights, pass fields with only the columns the question needs (for example \
 icao24, callsign, baro_altitude); full rows are large.
 - Be concise.

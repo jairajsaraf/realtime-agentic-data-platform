@@ -267,6 +267,37 @@ ADDENDA: list[dict[str, Any]] = [
             "side, and no run 5 is made without a further dated addendum."
         ),
     },
+    {
+        "id": "2026-12-01.A4",
+        "date": "2026-12-01",
+        "written_before": "run 4",
+        "why": (
+            "On 2026-12-01, before run 4, the model endpoint returned HTTP 400 for temperature "
+            "0.0 on claude-haiku-5-5 (the harness default, used by runs 1-3). Temperature 1 was "
+            "accepted and is the documented setting for this model. Three configuration prompts "
+            "outside the eval were sent to find this: one plain prompt rejected at 0.0, one plain "
+            "prompt and one single-tool question (not an eval case) accepted at 1. Separately, a "
+            "unit test that assumes no model is configured ran the harness twice by accident "
+            "while a key was present. Each invocation sent GET /models (HTTP 400) and the first "
+            "three eval questions (total_count, top_country, callsign_lookup) at temperature "
+            "0.0; all six requests were rejected with HTTP 400 before generation (no answer, no "
+            "tokens), and the A1 stop rule ended each invocation. They are recorded here as "
+            "incidents, not as runs: they were not deliberate launches and the model answered "
+            "no eval case. Their reports were not kept under results/."
+        ),
+        "unchanged": "everything A3 lists as unchanged, and the scoring code as amended by A3",
+        "changes": [
+            "run 4 runs at temperature 1 (set by RTDP_AGENT_TEMPERATURE=1); runs 1-3 ran at "
+            "temperature 0.0, as their reports record. k stays 1, so each case is one sample "
+            "from a non-deterministic model",
+        ],
+        "reporting": (
+            "the comparison between run 4 and runs 1-3 spans both a model change and a "
+            "temperature change; neither effect is separated from the other. The run 4 report "
+            "records its temperature. The GET /models listing is expected to record an HTTP 400 "
+            "error, as it did in the incidents above."
+        ),
+    },
 ]
 
 PREREGISTRATION: dict[str, Any] = {

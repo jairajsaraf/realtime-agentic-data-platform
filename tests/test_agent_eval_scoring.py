@@ -219,11 +219,12 @@ def test_score_report_and_bars():
 # ------------------------------------------------------------------ addenda + recorded runs
 def test_addendum_is_dated_and_leaves_the_frozen_rules_alone():
     addenda = scoring.PREREGISTRATION["addenda"]
-    assert len(addenda) == 3
-    first, second, third = addenda[0], addenda[1], addenda[2]
+    assert len(addenda) == 4
+    first, second, third, fourth = addenda[0], addenda[1], addenda[2], addenda[3]
     assert (first["id"], first["written_before"]) == ("2026-10-27.A1", "run 2")
     assert (second["id"], second["written_before"]) == ("2026-10-27.A2", "run 3")
     assert (third["id"], third["written_before"]) == ("2026-12-01.A3", "run 4")
+    assert (fourth["id"], fourth["written_before"]) == ("2026-12-01.A4", "run 4")
     for addendum in addenda:
         assert addendum.keys() == first.keys()
         assert "unchanged" in addendum and "reporting" in addendum

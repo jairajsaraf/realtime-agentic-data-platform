@@ -204,6 +204,9 @@ $env:RTDP_AGENT_API_KEY  = "<your key>"
 #   $env:RTDP_AGENT_API_URL (read API base, default http://127.0.0.1:8000)
 #   $env:RTDP_AGENT_MAX_TURNS (model round-trips), $env:RTDP_AGENT_MAX_TOOL_CALLS (tool budget)
 #   $env:RTDP_AGENT_TIMEOUT_SECONDS
+#   $env:RTDP_AGENT_EXTRA_BODY (JSON merged into each request; for Claude via Anthropic's
+#     OpenAI-compatible endpoint use '{"thinking": {"type": "disabled"}}' and
+#     RTDP_AGENT_TEMPERATURE=1 — with thinking on, the final answer timed out or came back garbled)
 ```
 
 ### 3. Ask (one-shot) or run interactively (from a second shell)

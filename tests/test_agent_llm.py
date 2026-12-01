@@ -61,6 +61,17 @@ def test_build_llm_client_maps_settings_onto_chat_openai():
     assert model.max_retries == 0  # quota/transport errors surface, never silently retried
 
 
+def test_build_llm_client_sends_extra_body_only_when_set(monkeypatch):
+    # Unset: no extra_body key at all, so requests to other providers are unchanged.
+    plain = build_llm_client(_settings())
+    assert "extra_body" not in plain._get_request_payload([HumanMessage("q")])
+    # Set from the env var as JSON (the systemd EnvironmentFile form used on the VM).
+    monkeypatch.setenv("RTDP_AGENT_EXTRA_BODY", '{"thinking": {"type": "disabled"}}')
+    model = build_llm_client(_settings())
+    payload = model._get_request_payload([HumanMessage("q")])
+    assert payload["extra_body"] == {"thinking": {"type": "disabled"}}
+
+
 def test_build_llm_client_routes_through_env_https_proxy(monkeypatch):
     """The model client must honour HTTPS_PROXY (egress-restricted hosts depend on it).
 

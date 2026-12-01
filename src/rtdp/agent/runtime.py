@@ -60,6 +60,7 @@ def build_llm_client(settings: Settings) -> BaseChatModel:
         base_url=settings.agent_base_url,
         api_key=settings.agent_api_key or _NO_API_KEY,
         temperature=settings.agent_temperature,
+        extra_body=settings.agent_extra_body,  # None: left out of the request entirely
         timeout=settings.agent_timeout_seconds,
         max_retries=0,  # no silent retries: a quota or transport error surfaces immediately
     )

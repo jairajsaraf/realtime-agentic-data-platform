@@ -55,6 +55,13 @@ class ApiTool:
             prop: dict = {"type": ptype}
             if name in self.param_descriptions:
                 prop["description"] = self.param_descriptions[name]
+            if ptype == "integer" and name.endswith("snapshot_id"):
+                # Snapshot ids are 19 digits, beyond what a double holds exactly, and some
+                # providers deliver "integer" arguments as doubles. Advertise a digit string;
+                # _coerce still parses it to an exact int (and rejects a rounded float).
+                hint = "Snapshot id as a string of digits, exactly as the API listed it."
+                prop["type"] = "string"
+                prop["description"] = " ".join(filter(None, [prop.get("description"), hint]))
             properties[name] = prop
         return {
             "type": "function",

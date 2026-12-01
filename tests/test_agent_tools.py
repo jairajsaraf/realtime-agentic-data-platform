@@ -83,6 +83,20 @@ def test_tool_to_openai_definition_shape():
     assert set(fn["parameters"]["required"]) == {"min_lat", "max_lat", "min_lon", "max_lon"}
 
 
+def test_snapshot_ids_are_advertised_as_digit_strings():
+    # A 19-digit id sent as a JSON number can reach us as a rounded double; a string cannot.
+    registry = static_registry()
+    advertised = 0
+    for definition in registry.definitions():
+        props = definition["function"]["parameters"]["properties"]
+        if "as_of_snapshot_id" in props:
+            advertised += 1
+            assert props["as_of_snapshot_id"]["type"] == "string"
+            assert "digits" in props["as_of_snapshot_id"]["description"]
+    assert advertised == 4  # flights, flights_bbox, stats, diagnose
+    assert registry.get("flights").param_types["as_of_snapshot_id"] == "integer"  # parsed exactly
+
+
 def test_static_registry_mirrors_endpoints():
     registry = static_registry()
     assert set(registry.names()) == {

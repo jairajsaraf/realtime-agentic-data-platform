@@ -1,0 +1,17 @@
+[Unit]
+Description=rtdp live demo backend (Gradio + demo routes on loopback)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=rtdp
+EnvironmentFile=/etc/rtdp/demo.env
+WorkingDirectory=/opt/rtdp-demo
+ExecStart=/opt/rtdp-demo/.venv/bin/python /opt/rtdp-demo/deploy/vps/run.py
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

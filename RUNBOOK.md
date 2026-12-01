@@ -1208,3 +1208,60 @@ in-memory budget. Use provider-side hard free-tier limits before public launch.
 Set RTDP_WORKSPACE_ORIGIN to the exact reviewed HTTPS frontend origin. Production builds
 refuse /api/ask with 403 while it is unset or empty; development and tests fall back to
 the request's own origin. Origin checks are not authentication.
+
+## M. VPS backend (live OpenSky)
+
+OpenSky blocks the Hugging Face Space's cloud addresses, so live mode runs the same
+`deploy/hf-space/app.py` on one Oracle Cloud VM (Ubuntu 24.04, x86_64): a venv and a systemd
+unit, with Caddy and a Let's Encrypt certificate in front. The Space stays up as a synthetic
+fallback. Files: `deploy/vps/`.
+
+**Bootstrap (once, as a sudo user, from a checkout of the repo on the VM).**
+`sudo bash deploy/vps/bootstrap.sh`. It is idempotent. It installs packages, `uv` with a
+uv-managed Python 3.12 (`pyproject.toml` needs 3.12, which the image's Python may not be), the `rtdp`
+service user and the `deploy` user, Caddy from its official apt repo, the unit, and clones the
+repo to `/opt/rtdp-demo`. It writes no secrets and prints the remaining steps.
+
+**Firewall.** Oracle advises against ufw on Ubuntu images ("Using UFW to edit rules might cause
+an instance not to boot") and says to keep the image's iSCSI rules
+(<https://docs.oracle.com/en-us/iaas/Content/Compute/References/bestpracticescompute.htm>,
+"Essential Firewall Rules"). `bootstrap.sh` inserts ACCEPT rules for 80/443 into the existing
+iptables INPUT chain before its REJECT and runs `netfilter-persistent save`; it never flushes
+rules. Also allow ingress 22/80/443 in the OCI security list. IPv6 is not configured.
+
+**Secrets (owner, by hand, root 0600).** `/etc/rtdp/demo.env` (systemd `EnvironmentFile`), same
+names as the Space (`deploy/hf-space/README.md`): `RTDP_DEMO_DATA_MODE=opensky`,
+`RTDP_OPENSKY_CLIENT_ID`, `RTDP_OPENSKY_CLIENT_SECRET`, `RTDP_DEMO_SERVICE_TOKEN` (same value as
+the frontend's), `RTDP_AGENT_BASE_URL`, `RTDP_AGENT_MODEL`, `RTDP_AGENT_API_KEY`, optional
+`RTDP_OTEL_*`, plus `RTDP_STREAM_INTERVAL_SECONDS=60` and `RTDP_OPENSKY_STATES_URL` set to the
+OpenSky `/states/all` URL with the bounding box `lamin=49&lamax=54&lomin=-0.5&lomax=4.5`
+(25 sq deg, the one-credit tier). `/etc/rtdp/caddy.env` holds `RTDP_PUBLIC_HOSTNAME=<hostname>`;
+then `sudo systemctl enable --now caddy`.
+
+**DNS.** An A record for the chosen subdomain pointing to the VM's reserved public IP. Leave the
+apex and `www` records alone. Caddy obtains the certificate once the name resolves and 80/443
+are open.
+
+**Deploy.** The `deploy-vps` CI job runs on pushes to `main`, behind the `production`
+environment, only when the variable `VPS_HOST` is set. Secrets `VPS_SSH_KEY` and
+`VPS_KNOWN_HOSTS` (output of `ssh-keyscan` for the host, checked against the host's own key)
+belong to the same environment. The `deploy` key is a dedicated ed25519 key whose
+`authorized_keys` entry forces the script, so the client can only supply a SHA:
+
+    restrict,command="/opt/rtdp-demo/deploy/vps/host_update.sh \"$SSH_ORIGINAL_COMMAND\"" ssh-ed25519 AAAA...
+
+`host_update.sh <40-hex SHA>` refuses a dirty checkout, checks out that commit, rebuilds the
+venv if needed, installs the Space requirements pinned to that commit plus `gradio==6.30.0`,
+restarts the unit and polls `/demo/status` locally (200, or a 503 readiness JSON before the
+first poll). `deploy` may run only `systemctl restart/is-active rtdp-demo` and read
+`/etc/rtdp/demo.env` through sudo. The first run is by hand: `bootstrap.sh` does not build the
+venv.
+
+**Fallback.** Point the frontend's `RTDP_DEMO_BACKEND_URL` back at the Space (set its data mode
+to synthetic and drop the OpenSky and agent secrets there), then redeploy the frontend.
+
+**Reclaim risk.** On a Free Trial, Oracle reclaims paid resources provisioned with trial credits
+unless the account is upgraded
+(<https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier.htm>); decide before the trial
+ends. Always Free idle reclaim applies to Always Free instances, not to this paid shape
+(inferred). Data stays in a temporary warehouse and is lost on restart, as on the Space.

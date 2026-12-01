@@ -310,3 +310,31 @@ jobs:
           HF_USERNAME: ${{ vars.HF_USERNAME }}
           RTDP_DEPLOY_SHA: ${{ github.sha }}
         run: bash deploy/hf-space/deploy.sh
+
+  # Deploys the merge commit to the VPS demo backend (RUNBOOK section M). The host's authorized_keys
+  # forces the key to run host_update.sh, so the only thing sent is the SHA. Skipped until the
+  # production environment variable VPS_HOST is set.
+  deploy-vps:
+    name: deploy (VPS)
+    runs-on: ubuntu-latest
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.VPS_HOST != ''
+    needs: [test, agent-extra, telemetry-otel, frontend, integration-localstack, docker-smoke]
+    permissions:
+      contents: read
+    environment: production
+    timeout-minutes: 20
+    steps:
+      - name: Update the host to this commit
+        env:
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+          VPS_HOST: ${{ vars.VPS_HOST }}
+          RTDP_DEPLOY_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$VPS_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          ssh -i ~/.ssh/deploy_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+            "deploy@${VPS_HOST}" "$RTDP_DEPLOY_SHA"

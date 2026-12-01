@@ -324,3 +324,54 @@ def test_full_page_is_flagged_for_the_model(args, rows, next_offset):
     content = json.loads(result.to_content())
     assert content.get("more_rows_possible") is (True if next_offset is not None else None)
     assert content.get("next_offset") == next_offset
+
+
+def _rows_handler(seen, rows=3):
+    def handler(request):
+        seen.append(dict(request.url.params))
+        items = [
+            {"icao24": f"a{i}", "callsign": f"C{i}", "latitude": 50.0, "baro_altitude": 1000.0 * i}
+            for i in range(rows)
+        ]
+        return httpx.Response(200, json={"snapshot_id": 1, "count": rows, "items": items})
+
+    return handler
+
+
+def test_fields_projects_rows_agent_side_and_is_never_sent_to_the_api():
+    seen = []
+    executor = ApiToolExecutor("http://test", _client(_rows_handler(seen)), static_registry())
+    result = executor.execute("flights", {"limit": 3, "fields": ["icao24", "baro_altitude"]})
+    assert result.ok is True
+    assert "fields" not in seen[0]
+    assert result.data["items"] == [
+        {"icao24": "a0", "baro_altitude": 0.0},
+        {"icao24": "a1", "baro_altitude": 1000.0},
+        {"icao24": "a2", "baro_altitude": 2000.0},
+    ]
+    assert result.next_offset == 3  # projection keeps the full-page signal
+    content = json.loads(result.to_content())
+    assert content["data"]["items"][0] == {"icao24": "a0", "baro_altitude": 0.0}
+
+
+def test_fields_accepts_a_comma_string_and_rejects_unknown_columns():
+    executor = ApiToolExecutor("http://test", _client(_rows_handler([])), static_registry())
+    assert list(executor.execute("flights", {"fields": "icao24, callsign"}).data["items"][0]) == [
+        "icao24",
+        "callsign",
+    ]
+    bad = executor.execute("flights", {"fields": ["nope"]})
+    assert bad.ok is False and "available fields" in bad.error
+    mixed = executor.execute("flights", {"fields": ["icao24", "altitude"]})
+    assert mixed.ok is False and "'altitude'" in mixed.error and mixed.data is None
+    for wrong in (42, {"a": 1}, ["icao24", 7]):
+        result = executor.execute("flights", {"fields": wrong})
+        assert result.ok is False and "must be a list" in result.error
+
+
+def test_only_row_listing_tools_advertise_fields():
+    defs = {d["function"]["name"]: d["function"]["parameters"]["properties"]
+            for d in static_registry().definitions()}
+    assert defs["flights"]["fields"]["type"] == "array"
+    assert defs["flights_bbox"]["fields"]["type"] == "array"
+    assert "fields" not in defs["snapshots"] and "fields" not in defs["stats_flights_per_interval"]

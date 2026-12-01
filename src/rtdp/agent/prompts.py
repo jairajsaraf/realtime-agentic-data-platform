@@ -24,5 +24,7 @@ queried), and say so when relevant.
 - List endpoints return one page of rows. If a result has more_rows_possible, fetch the rest \
 (use next_offset as offset, or a larger limit up to 1000) before counting, ranking, or taking a \
 maximum; if you stop early, say the answer covers only the rows you read.
+- When reading flights, pass fields with only the columns the question needs (for example \
+icao24, callsign, baro_altitude); full rows are large.
 - Be concise.
 """

@@ -35,6 +35,18 @@ READ_PATH_ALLOWLIST: tuple[str, ...] = (
 
 DIAGNOSE_TOOL_NAME = "diagnose_data_quality"
 _FLIGHTS_PATH = "/flights"
+# Row-listing endpoints get an agent-side ``fields`` option: the executor projects each row to
+# those columns before the model sees it. Never sent to the API. Full rows are large, and a
+# model can refuse a big dump of real positions it does not need.
+_ROW_LIST_PATHS = ("/flights", "/flights/bbox")
+_FIELDS_PROPERTY = {
+    "type": "array",
+    "items": {"type": "string"},
+    "description": (
+        "Return only these columns of each row, e.g. [\"icao24\", \"callsign\", "
+        "\"baro_altitude\"]. Request only what the question needs; omit for full rows."
+    ),
+}
 
 
 @dataclass
@@ -66,6 +78,8 @@ class ApiTool:
                 prop["type"] = "string"
                 prop["description"] = " ".join(filter(None, [prop.get("description"), hint]))
             properties[name] = prop
+        if self.path in _ROW_LIST_PATHS:
+            properties["fields"] = dict(_FIELDS_PROPERTY)
         return {
             "type": "function",
             "function": {
@@ -365,6 +379,23 @@ def _annotate_tool_span(tool_span, result: ToolResult) -> None:
         tool_span.set_attribute("error", result.error)
 
 
+def _project_rows(result: ToolResult, fields: list[str]) -> None:
+    """Keep only ``fields`` in each row of a list result (agent-side; the API sent full rows)."""
+    items = result.data.get("items") if isinstance(result.data, dict) else None
+    if not isinstance(items, list) or not items:
+        return
+    available = list(items[0])
+    unknown = [f for f in fields if f not in available]
+    if unknown:
+        result.ok = False
+        result.error = f"unknown fields {unknown}; available fields: {available}"
+        result.data = None
+        result.next_offset = None
+        return
+    result.data = {**result.data, "items": [{f: row.get(f) for f in fields} for row in items]}
+    result.params = {**result.params, "fields": fields}
+
+
 class ApiToolExecutor:
     """Runs tool calls as read-only HTTP GETs against the read API and normalizes results."""
 
@@ -407,7 +438,20 @@ class ApiToolExecutor:
             return ToolResult(name, endpoint, arguments, ok=False, error=err)
         if name == DIAGNOSE_TOOL_NAME:
             return self._diagnose(cleaned)
-        return self._call_endpoint(tool, cleaned)
+        fields = arguments.get("fields") if tool.path in _ROW_LIST_PATHS else None
+        if isinstance(fields, str):
+            fields = [f.strip() for f in fields.split(",") if f.strip()]
+        if fields is not None and not (
+            isinstance(fields, list) and all(isinstance(f, str) for f in fields)
+        ):
+            return ToolResult(
+                name, endpoint, arguments, ok=False,
+                error="parameter 'fields' must be a list of column names",
+            )
+        result = self._call_endpoint(tool, cleaned)
+        if fields and result.ok:
+            _project_rows(result, fields)
+        return result
 
     def _get(self, path: str, params: dict) -> tuple[int, Any]:
         resp = self._client.get(f"{self._base_url}{path}", params=_drop_none(params))

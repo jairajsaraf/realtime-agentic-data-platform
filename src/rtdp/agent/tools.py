@@ -34,6 +34,9 @@ READ_PATH_ALLOWLIST: tuple[str, ...] = (
 )
 
 DIAGNOSE_TOOL_NAME = "diagnose_data_quality"
+SUMMARY_TOOL_NAME = "summarize_flights"
+_SUMMARY_COLUMNS = ["baro_altitude", "geo_altitude", "velocity", "vertical_rate"]
+_SUMMARY_MAX_PAGES = 20  # ponytail: caps one summary at 20 API pages; reported as complete=False
 _FLIGHTS_PATH = "/flights"
 # Row-listing endpoints get an agent-side ``fields`` option: the executor projects each row to
 # those columns before the model sees it. Never sent to the API. Full rows are large, and a
@@ -226,7 +229,7 @@ def build_registry_from_openapi(
             )
         )
     if include_diagnose:
-        tools.append(_diagnose_tool())
+        tools += [_diagnose_tool(), _summary_tool()]
     return ToolRegistry(tools)
 
 
@@ -255,6 +258,37 @@ def _diagnose_tool() -> ApiTool:
             "sample_limit": "Maximum rows to sample (bounded by the API max limit).",
             "as_of_snapshot_id": "Diagnose a specific snapshot via time-travel.",
         },
+    )
+
+
+def _summary_tool() -> ApiTool:
+    return ApiTool(
+        name=SUMMARY_TOOL_NAME,
+        method="GET",
+        path="",
+        description=(
+            "Exact counts over every flight row in a window: pages through GET /flights and "
+            "returns the row count, the number of distinct aircraft (icao24), and the top "
+            "aircraft by a numeric column (each aircraft's maximum). Use it for 'how many "
+            "aircraft' and 'highest/fastest' questions instead of reading rows yourself."
+        ),
+        param_types={
+            "start": "string",
+            "end": "string",
+            "icao24": "string",
+            "as_of_snapshot_id": "integer",
+            "top_by": "string",
+            "top_n": "integer",
+        },
+        param_descriptions={
+            "start": "Inclusive UTC lower bound on event_time (ISO-8601).",
+            "end": "Inclusive UTC upper bound on event_time (ISO-8601).",
+            "icao24": "Restrict to a single aircraft id.",
+            "as_of_snapshot_id": "Summarize a specific snapshot via time-travel.",
+            "top_by": "Column to rank aircraft by (default baro_altitude).",
+            "top_n": "How many top aircraft to return (default 5, max 20).",
+        },
+        param_enums={"top_by": list(_SUMMARY_COLUMNS)},
     )
 
 
@@ -294,7 +328,7 @@ def static_registry(*, include_diagnose: bool = True) -> ToolRegistry:
         ApiTool("meta", "GET", "/meta", "Table metadata: snapshots, schema, partition spec."),
     ]
     if include_diagnose:
-        tools.append(_diagnose_tool())
+        tools += [_diagnose_tool(), _summary_tool()]
     return ToolRegistry(tools)
 
 
@@ -438,6 +472,8 @@ class ApiToolExecutor:
             return ToolResult(name, endpoint, arguments, ok=False, error=err)
         if name == DIAGNOSE_TOOL_NAME:
             return self._diagnose(cleaned)
+        if name == SUMMARY_TOOL_NAME:
+            return self._summarize(cleaned)
         fields = arguments.get("fields") if tool.path in _ROW_LIST_PATHS else None
         if isinstance(fields, str):
             fields = [f.strip() for f in fields.split(",") if f.strip()]
@@ -508,4 +544,73 @@ class ApiToolExecutor:
         return ToolResult(
             DIAGNOSE_TOOL_NAME, endpoint, params, ok=True, status_code=status,
             snapshot_id=snapshot_id, data=diagnosis,
+        )
+
+    def _summarize(self, params: dict) -> ToolResult:
+        endpoint = f"agent:{SUMMARY_TOOL_NAME}"
+        column = params.get("top_by") or "baro_altitude"
+        if column not in _SUMMARY_COLUMNS:
+            return ToolResult(
+                SUMMARY_TOOL_NAME, endpoint, params, ok=False,
+                error=f"top_by must be one of {_SUMMARY_COLUMNS}",
+            )
+        top_n = max(1, min(int(params.get("top_n") or 5), 20))
+        keys = ("start", "end", "icao24", "as_of_snapshot_id")
+        query = {k: params[k] for k in keys if k in params}
+        query["limit"] = self._max_limit
+        rows = 0
+        best: dict[str, dict] = {}  # icao24 -> that aircraft's row with the highest value
+        seen: set[str] = set()
+        snapshot_id = None
+        complete = False
+        for page in range(_SUMMARY_MAX_PAGES):
+            query["offset"] = page * self._max_limit
+            try:
+                status, data = self._get(_FLIGHTS_PATH, query)
+            except Exception as exc:  # surface transport errors to the model/CLI
+                return ToolResult(
+                    SUMMARY_TOOL_NAME, endpoint, params, ok=False, error=f"request failed: {exc}"
+                )
+            if not (200 <= status < 300) or not isinstance(data, dict):
+                return ToolResult(
+                    SUMMARY_TOOL_NAME, endpoint, params, ok=False, status_code=status,
+                    error=_http_error(status, data),
+                )
+            if snapshot_id is None:
+                # Pin every later page to the first page's snapshot so appends can't shift them.
+                snapshot_id = _extract_snapshot_id(data)
+                if snapshot_id is not None:
+                    query["as_of_snapshot_id"] = snapshot_id
+            items = data.get("items") or []
+            rows += len(items)
+            for row in items:
+                aircraft = row.get("icao24")
+                if aircraft is None:
+                    continue
+                seen.add(aircraft)
+                value = row.get(column)
+                if value is not None and (
+                    aircraft not in best or value > best[aircraft][column]
+                ):
+                    best[aircraft] = row
+            if len(items) < self._max_limit:
+                complete = True
+                break
+        ranked = sorted(best.values(), key=lambda r: r[column], reverse=True)[:top_n]
+        summary = {
+            "endpoint": f"GET {_FLIGHTS_PATH}",
+            "rows": rows,
+            "distinct_aircraft": len(seen),
+            "top_by": column,
+            "top": [
+                {k: r.get(k) for k in ("icao24", "callsign", column, "event_time")} for r in ranked
+            ],
+            "aircraft_without_value": len(seen) - len(best),
+            "complete": complete,
+        }
+        if not complete:
+            summary["note"] = f"stopped after {rows} rows; narrow the window for an exact answer"
+        return ToolResult(
+            SUMMARY_TOOL_NAME, endpoint, params, ok=True, status_code=200,
+            snapshot_id=snapshot_id, data=summary,
         )

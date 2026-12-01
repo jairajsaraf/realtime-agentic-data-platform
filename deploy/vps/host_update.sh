@@ -69,11 +69,8 @@ main() {
       log "OK: /demo/status 200 on attempt $attempt."
       rm -f "$body"; return 0
     fi
-    # 503 with the readiness JSON: up, but no data yet (live mode before the first poll).
-    if [ "$code" = 503 ] && grep -Eq '"status": ?"unavailable"' "$body"; then
-      log "OK: service up, read API not ready yet (503 JSON) on attempt $attempt."
-      rm -f "$body"; return 0
-    fi
+    # A 503 (no data yet, or a failing read API) is retried, never success: live mode reaches 200
+    # after its first poll, well inside the retry window.
     if [ "$code" = 401 ]; then rm -f "$body"; die "/demo/status rejected the token (401)."; fi
     sleep 2
     attempt=$((attempt + 1))

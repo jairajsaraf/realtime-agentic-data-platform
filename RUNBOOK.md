@@ -1243,8 +1243,8 @@ apex and `www` records alone. Caddy obtains the certificate once the name resolv
 are open.
 
 **Deploy.** The `deploy-vps` CI job runs on pushes to `main`, behind the `production`
-environment, only when the variable `VPS_HOST` is set. Secrets `VPS_SSH_KEY` and
-`VPS_KNOWN_HOSTS` (output of `ssh-keyscan` for the host, checked against the host's own key)
+environment; it does nothing until the environment variable `VPS_HOST` is set. Secrets
+`VPS_SSH_KEY` and `VPS_KNOWN_HOSTS` (output of `ssh-keyscan` for the host, checked against the host's own key)
 belong to the same environment. The `deploy` key is a dedicated ed25519 key whose
 `authorized_keys` entry forces the script, so the client can only supply a SHA:
 
@@ -1252,9 +1252,9 @@ belong to the same environment. The `deploy` key is a dedicated ed25519 key whos
 
 `host_update.sh <40-hex SHA>` refuses a dirty checkout, checks out that commit, rebuilds the
 venv if needed, installs the Space requirements pinned to that commit plus `gradio==6.30.0`,
-restarts the unit and polls `/demo/status` locally (200, or a 503 readiness JSON before the
-first poll). `deploy` may run only `systemctl restart/is-active rtdp-demo` and read
-`/etc/rtdp/demo.env` through sudo. The first run is by hand: `bootstrap.sh` does not build the
+restarts the unit and polls `/demo/status` locally until it returns 200 (after the first
+OpenSky poll), failing after about three minutes. `deploy` may run only
+`systemctl restart/is-active rtdp-demo` and read `/etc/rtdp/demo.env` through sudo. The first run is by hand: `bootstrap.sh` does not build the
 venv.
 
 **Fallback.** Point the frontend's `RTDP_DEMO_BACKEND_URL` back at the Space (set its data mode

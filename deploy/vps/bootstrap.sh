@@ -6,11 +6,11 @@
 # It never writes secrets and never uses ufw.
 #
 # Usage, from a checkout of this repo on the host:  sudo bash deploy/vps/bootstrap.sh
-# Env (optional): REPO_URL (default: this checkout's origin), DEMO_DIR (default /opt/rtdp-demo)
+# Env (optional): REPO_URL (default: this checkout's origin)
 
 set -euo pipefail
 
-DEMO_DIR="${DEMO_DIR:-/opt/rtdp-demo}"
+DEMO_DIR=/opt/rtdp-demo  # fixed: rtdp-demo.service and host_update.sh use this path
 log() { printf '>> %s\n' "$*"; }
 
 [ "$(id -u)" -eq 0 ] || { echo "ERROR: run with sudo." >&2; exit 1; }

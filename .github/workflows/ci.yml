@@ -312,12 +312,13 @@ jobs:
         run: bash deploy/hf-space/deploy.sh
 
   # Deploys the merge commit to the VPS demo backend (RUNBOOK section M). The host's authorized_keys
-  # forces the key to run host_update.sh, so the only thing sent is the SHA. Skipped until the
-  # production environment variable VPS_HOST is set.
+  # forces the key to run host_update.sh, so the only thing sent is the SHA. A no-op until the
+  # production environment variable VPS_HOST is set: environment variables are not visible to a
+  # job-level `if`, so the check runs inside the step.
   deploy-vps:
     name: deploy (VPS)
     runs-on: ubuntu-latest
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.VPS_HOST != ''
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: [test, agent-extra, telemetry-otel, frontend, integration-localstack, docker-smoke]
     permissions:
       contents: read
@@ -332,6 +333,7 @@ jobs:
           RTDP_DEPLOY_SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
+          if [ -z "$VPS_HOST" ]; then echo "VPS_HOST is not set; nothing to deploy."; exit 0; fi
           install -d -m 700 ~/.ssh
           printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/deploy_key
           chmod 600 ~/.ssh/deploy_key

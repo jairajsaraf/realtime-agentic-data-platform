@@ -97,6 +97,30 @@ def test_snapshot_ids_are_advertised_as_digit_strings():
     assert registry.get("flights").param_types["as_of_snapshot_id"] == "integer"  # parsed exactly
 
 
+def _stats_props(registry):
+    return registry.get("stats_flights_per_interval").to_openai()["function"]["parameters"][
+        "properties"
+    ]
+
+
+def test_enum_values_reach_the_tool_definitions():
+    # The model guessed interval="15m" and group_by="icao24" when only the type was advertised.
+    # Shapes as FastAPI renders Literal["hour", "day"] and Optional[Literal["origin_country"]].
+    spec = {"paths": {"/stats/flights-per-interval": {"get": {"parameters": [
+        {"name": "interval", "in": "query",
+         "schema": {"enum": ["hour", "day"], "type": "string", "default": "hour"}},
+        {"name": "group_by", "in": "query", "schema": {"anyOf": [
+            {"const": "origin_country", "type": "string"}, {"type": "null"}]}},
+        {"name": "start", "in": "query",
+         "schema": {"anyOf": [{"type": "string"}, {"type": "null"}]}},
+    ]}}}}
+    for registry in (build_registry_from_openapi(spec), static_registry()):
+        props = _stats_props(registry)
+        assert props["interval"]["enum"] == ["hour", "day"]
+        assert props["group_by"]["enum"] == ["origin_country"]
+        assert "enum" not in props["start"]
+
+
 def test_static_registry_mirrors_endpoints():
     registry = static_registry()
     assert set(registry.names()) == {

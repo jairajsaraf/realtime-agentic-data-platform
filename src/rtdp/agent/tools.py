@@ -48,6 +48,7 @@ class ApiTool:
     param_types: dict[str, str] = field(default_factory=dict)  # name -> JSON-schema type
     required: tuple[str, ...] = ()
     param_descriptions: dict[str, str] = field(default_factory=dict)
+    param_enums: dict[str, list] = field(default_factory=dict)  # name -> allowed values
 
     def to_openai(self) -> dict:
         properties: dict[str, dict] = {}
@@ -55,6 +56,8 @@ class ApiTool:
             prop: dict = {"type": ptype}
             if name in self.param_descriptions:
                 prop["description"] = self.param_descriptions[name]
+            if name in self.param_enums:
+                prop["enum"] = list(self.param_enums[name])
             if ptype == "integer" and name.endswith("snapshot_id"):
                 # Snapshot ids are 19 digits, beyond what a double holds exactly, and some
                 # providers deliver "integer" arguments as doubles. Advertise a digit string;
@@ -143,6 +146,22 @@ def _schema_type(schema: dict) -> str:
     return "string"
 
 
+def _schema_enum(schema: dict) -> list | None:
+    """Allowed values from an ``enum`` or ``const``, unwrapping ``anyOf``/``oneOf`` (FastAPI
+    renders ``Literal[...]`` as an enum, and an optional single literal as a ``const``)."""
+    if not isinstance(schema, dict):
+        return None
+    if "enum" in schema:
+        return list(schema["enum"])
+    if "const" in schema:
+        return [schema["const"]]
+    for sub in schema.get("anyOf", []) + schema.get("oneOf", []):
+        values = _schema_enum(sub)
+        if values:
+            return values
+    return None
+
+
 def _tool_name(path: str) -> str:
     """`/stats/flights-per-interval` -> `stats_flights_per_interval`."""
     return path.strip("/").replace("/", "_").replace("-", "_") or "root"
@@ -163,12 +182,15 @@ def build_registry_from_openapi(
             continue
         param_types: dict[str, str] = {}
         param_descriptions: dict[str, str] = {}
+        param_enums: dict[str, list] = {}
         required: list[str] = []
         for param in op.get("parameters", []):
             if param.get("in") != "query":
                 continue
             name = param["name"]
             param_types[name] = _schema_type(param.get("schema", {}))
+            if values := _schema_enum(param.get("schema", {})):
+                param_enums[name] = values
             if param.get("description"):
                 param_descriptions[name] = param["description"]
             if param.get("required"):
@@ -182,6 +204,7 @@ def build_registry_from_openapi(
                 param_types=param_types,
                 required=tuple(required),
                 param_descriptions=param_descriptions,
+                param_enums=param_enums,
             )
         )
     if include_diagnose:
@@ -247,6 +270,7 @@ def static_registry(*, include_diagnose: bool = True) -> ToolRegistry:
                 "interval": "string", "start": "string", "end": "string", "group_by": "string",
                 "as_of_snapshot_id": "integer", "as_of_timestamp": "string",
             },
+            param_enums={"interval": ["hour", "day"], "group_by": ["origin_country"]},
         ),
         ApiTool("snapshots", "GET", "/snapshots", "Snapshot/provenance history, oldest first."),
         ApiTool("meta", "GET", "/meta", "Table metadata: snapshots, schema, partition spec."),

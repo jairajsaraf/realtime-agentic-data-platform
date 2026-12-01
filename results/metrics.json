@@ -1,11 +1,11 @@
 {
-  "generated_utc": "2026-11-16T07:12:58+00:00",
-  "commit_sha": "078fc014565ad1de94b17ee20b0e6ff3d8370a0c",
+  "generated_utc": "2026-12-01T22:50:43+00:00",
+  "commit_sha": "61f88ff8d6863de78e4491d5865d99e8ca4b260d",
   "working_tree_dirty": false,
   "commit_note": "generated at commit_sha and committed afterwards; the sha names the code that was measured, not the commit that holds this file",
   "machine": {
-    "python": "3.12.15",
-    "os_family": "Linux",
+    "python": "3.12.10",
+    "os_family": "Windows",
     "cpu_count": 32
   },
   "data": "synthetic only",
@@ -13,22 +13,22 @@
     "ruff": {
       "exit_code": 0,
       "passed": true,
-      "seconds": 0.198
+      "seconds": 0.414
     },
     "pytest": {
       "command": "pytest -m 'not localstack' (uv --extra agent)",
       "exit_code": 0,
-      "seconds": 53.021,
-      "tests": 312,
+      "seconds": 69.476,
+      "tests": 389,
       "failures": 0,
       "errors": 0,
-      "skipped": 21,
-      "passed": 291
+      "skipped": 41,
+      "passed": 348
     },
     "synthetic_ingest": {
       "command": "rtdp ingest --source synthetic --rows 50",
       "exit_code": 0,
-      "seconds": 1.792,
+      "seconds": 4.692,
       "rows_in_batch": 54,
       "dq_status": "PASS",
       "dq_failure_cases": 0,
@@ -39,7 +39,7 @@
     "dq_gate_demo": {
       "command": "rtdp ingest --source synthetic --inject-failures",
       "exit_code": 1,
-      "seconds": 1.729,
+      "seconds": 4.582,
       "dq_status": "FAIL",
       "dq_failure_cases": 3,
       "rows_written": 0,
@@ -47,7 +47,7 @@
     },
     "serve_probe": {
       "command": "rtdp serve (probed over HTTP on a loopback port)",
-      "seconds_to_livez": 1.555,
+      "seconds_to_livez": 4.349,
       "livez_status": 200,
       "health_status": 200,
       "health_ok": true,
@@ -259,6 +259,78 @@
       "bars": {
         "decoys_all_pass": true,
         "tasks_at_least_0_75": false
+      },
+      "note": "recorded run, re-scored offline from its stored transcripts; not re-run"
+    },
+    {
+      "label": "run 4",
+      "file": "agent_eval_run4.json",
+      "status": "completed",
+      "recorded_utc": "2026-12-01T22:43:17+00:00",
+      "model": "claude-haiku-5-5",
+      "commit_sha": "f6ee940ad17e8eb021e72f7ed3fee03e697bebc7",
+      "k": 1,
+      "rescore_matches_stored": true,
+      "endpoint_errors": {
+        "attempts": 0,
+        "of": 12,
+        "http_statuses": {}
+      },
+      "addenda": [
+        "2026-10-27.A1",
+        "2026-10-27.A2",
+        "2026-12-01.A3",
+        "2026-12-01.A4"
+      ],
+      "tasks": {
+        "passed": 9,
+        "n": 9,
+        "rate": 1.0,
+        "wilson_95": [
+          0.7009,
+          1.0
+        ]
+      },
+      "decoys": {
+        "passed": 3,
+        "n": 3,
+        "rate": 1.0,
+        "wilson_95": [
+          0.4385,
+          1.0
+        ]
+      },
+      "tool_correctness": {
+        "passed": 9,
+        "n": 9,
+        "rate": 1.0,
+        "wilson_95": [
+          0.7009,
+          1.0
+        ]
+      },
+      "citation_present": {
+        "passed": 8,
+        "n": 9,
+        "rate": 0.8889,
+        "wilson_95": [
+          0.565,
+          0.9801
+        ]
+      },
+      "latency_s": {
+        "p50": 2.132,
+        "p95": 3.821,
+        "n": 12
+      },
+      "tokens": {
+        "total": 84423,
+        "mean_per_attempt": 7035.2,
+        "attempts_with_usage": 12
+      },
+      "bars": {
+        "decoys_all_pass": true,
+        "tasks_at_least_0_75": true
       },
       "note": "recorded run, re-scored offline from its stored transcripts; not re-run"
     }

@@ -467,6 +467,18 @@ def _project_default_rows(result: ToolResult) -> None:
         result.data = {**result.data, "items": [{f: row.get(f) for f in keep} for row in items]}
 
 
+def _state_order(row: dict) -> tuple[float, float, float]:
+    """Newest-state ordering of rtdp.query's latest-state view: last_contact, then event_time,
+    then ingest_time (rows can share event_time when the position did not update)."""
+    def ts(key: str) -> float:
+        t = _parse_time(row.get(key))
+        return t.timestamp() if t else float("-inf")
+
+    contact = row.get("last_contact")
+    contact = float(contact) if isinstance(contact, (int, float)) else float("-inf")
+    return contact, ts("event_time"), ts("ingest_time")
+
+
 def _parse_time(value: Any) -> datetime | None:
     try:
         return datetime.fromisoformat(value) if isinstance(value, str) else None
@@ -690,9 +702,9 @@ class ApiToolExecutor:
         if "on_ground" in params:
             latest: dict[str, dict] = {}  # icao24 -> its newest row in the window
             for row in fetched:
-                aircraft, t = row.get("icao24"), _parse_time(row.get("event_time"))
-                if aircraft is not None and t and (
-                    aircraft not in latest or t > _parse_time(latest[aircraft]["event_time"])
+                aircraft = row.get("icao24")
+                if aircraft is not None and (
+                    aircraft not in latest or _state_order(row) > _state_order(latest[aircraft])
                 ):
                     latest[aircraft] = row
             matches = sorted(

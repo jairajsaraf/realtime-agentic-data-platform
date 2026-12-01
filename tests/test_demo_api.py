@@ -138,6 +138,20 @@ def test_ask_preserves_exact_ids_and_enforces_admission(backend):
         assert len(seen) == 1
 
 
+@pytest.mark.parametrize(("configured", "expected"), [(10, 10), (50, 10)])
+def test_configured_max_turns_is_honored_up_to_cap(backend, configured, expected):
+    seen = []
+    original = backend.settings
+    backend.settings = original.model_copy(update={"agent_max_turns": configured})
+    try:
+        app = space.create_demo_app(backend, answer=lambda s, q, **kw: seen.append(s) or Result())
+        with TestClient(app) as client:
+            assert client.post("/demo/ask", headers=AUTH, json={"question": "q"}).status_code == 200
+    finally:
+        backend.settings = original
+    assert seen[0].agent_max_turns == expected
+
+
 def test_question_boundary_and_sanitized_error(backend):
     def answer(*args, **kwargs):
         raise TimeoutError("private-provider-response-secret")

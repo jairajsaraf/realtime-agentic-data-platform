@@ -8,6 +8,9 @@ a single host. **Nothing here provisions cloud resources or contains real secret
 > from it. The files stay as a portable VM path. The public demo is now the Hugging Face Space in
 > `hf-space/` (synthetic data only), deployed by the `deploy-space` CI job.
 
+> **VPS backend.** `vps/` runs the Space's `app.py` in live OpenSky mode on one VM (venv + systemd,
+> Caddy in front), deployed by the `deploy-vps` CI job. See RUNBOOK section M.
+
 - `Dockerfile` (repo root) — one image; entrypoint is the `rtdp` CLI.
 - `docker-compose.yml` — `api` (read API, always on) + `stream` (micro-batch writer, **opt-in via the
   `ingestion` profile**), a one-shot `maintain` profile, an `s3` profile (MinIO object storage), an

@@ -385,15 +385,15 @@ def _project_rows(result: ToolResult, fields: list[str]) -> None:
     if not isinstance(items, list) or not items:
         return
     available = list(items[0])
-    wanted = [f for f in fields if f in available]
-    if not wanted:
+    unknown = [f for f in fields if f not in available]
+    if unknown:
         result.ok = False
-        result.error = f"none of the requested fields exist; available fields: {available}"
+        result.error = f"unknown fields {unknown}; available fields: {available}"
         result.data = None
         result.next_offset = None
         return
-    result.data = {**result.data, "items": [{f: row.get(f) for f in wanted} for row in items]}
-    result.params = {**result.params, "fields": wanted}
+    result.data = {**result.data, "items": [{f: row.get(f) for f in fields} for row in items]}
+    result.params = {**result.params, "fields": fields}
 
 
 class ApiToolExecutor:
@@ -440,10 +440,17 @@ class ApiToolExecutor:
             return self._diagnose(cleaned)
         fields = arguments.get("fields") if tool.path in _ROW_LIST_PATHS else None
         if isinstance(fields, str):
-            fields = [f.strip() for f in fields.split(",")]
+            fields = [f.strip() for f in fields.split(",") if f.strip()]
+        if fields is not None and not (
+            isinstance(fields, list) and all(isinstance(f, str) for f in fields)
+        ):
+            return ToolResult(
+                name, endpoint, arguments, ok=False,
+                error="parameter 'fields' must be a list of column names",
+            )
         result = self._call_endpoint(tool, cleaned)
         if fields and result.ok:
-            _project_rows(result, [f for f in fields if f])
+            _project_rows(result, fields)
         return result
 
     def _get(self, path: str, params: dict) -> tuple[int, Any]:

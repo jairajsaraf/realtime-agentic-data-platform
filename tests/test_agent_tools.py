@@ -362,6 +362,11 @@ def test_fields_accepts_a_comma_string_and_rejects_unknown_columns():
     ]
     bad = executor.execute("flights", {"fields": ["nope"]})
     assert bad.ok is False and "available fields" in bad.error
+    mixed = executor.execute("flights", {"fields": ["icao24", "altitude"]})
+    assert mixed.ok is False and "'altitude'" in mixed.error and mixed.data is None
+    for wrong in (42, {"a": 1}, ["icao24", 7]):
+        result = executor.execute("flights", {"fields": wrong})
+        assert result.ok is False and "must be a list" in result.error
 
 
 def test_only_row_listing_tools_advertise_fields():

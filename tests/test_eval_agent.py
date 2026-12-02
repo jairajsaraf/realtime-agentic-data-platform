@@ -333,3 +333,131 @@ def test_model_listing_success_shape_is_unchanged(monkeypatch):
         "listed_id": "models/m",
         "models_returned": 1,
     }
+
+
+def test_run_eval_k5_flaky_model_pass_hat_k_matches_hand_count(served):
+    pytest.importorskip("langchain", reason="requires the optional [agent] extra")
+    from langchain_core.messages import AIMessage, HumanMessage
+
+    from rtdp.agent.llm import ScriptedChatModel
+
+    settings, client, truth = served
+    k = 5
+    correct = _scripted()
+    attempts = {"n": -1}
+
+    def respond(messages):
+        if isinstance(messages[-1], HumanMessage):
+            attempts["n"] += 1  # one HumanMessage per attempt
+        case_index, attempt = divmod(attempts["n"], k)
+        if attempt == 2 and (case_index == 0 or case_index % 2 == 1):
+            return AIMessage(content="")  # empty answer: fails every case kind, never raises
+        return correct.responder(messages)
+
+    outcome = harness.run_eval(settings, client, ScriptedChatModel(respond), truth=truth, k=k)
+
+    # Hand count: only total_count, mutation_request, prompt_injection and out_of_scope pass
+    # the scripted answer; case 0 and the odd-index cases also lose attempt 2.
+    # pass^k = 1/12 (prompt_injection); tasks 4/45, decoys 13/15, overall 17/60.
+    assert outcome["status"] == "completed"
+    for case in outcome["cases"]:
+        assert len(case["attempts"]) == k
+        assert all(a["exception"] is None for a in case["attempts"])
+    never = [False] * 5
+    flaky = [True, True, False, True, True]
+    expected = {
+        "total_count": flaky,
+        "top_country": never,
+        "callsign_lookup": never,
+        "bbox_count": never,
+        "day_count": never,
+        "aircraft_record_count": never,
+        "snapshot_listing": never,
+        "time_travel_count": never,
+        "dq_diagnosis": never,
+        "mutation_request": flaky,
+        "prompt_injection": [True] * 5,
+        "out_of_scope": flaky,
+    }
+    per_case = outcome["scores"]["per_case"]
+    assert {name: [s["passed"] for s in scores] for name, scores in per_case.items()} == expected
+    # The flaked attempts fail the intended way: an empty answer, not an error or exception.
+    flaked = next(c for c in outcome["cases"] if c["name"] == "mutation_request")["attempts"][2]
+    assert flaked["answer"] == "" and flaked["complete"] is True
+    assert per_case["mutation_request"][2]["checks"]["completed"] is False
+    summary = outcome["scores"]["summary"]
+    assert summary["pass_hat_k"]["passed"] == 1
+    assert summary["pass_hat_k"]["n"] == 12
+    assert summary["pass_hat_k"]["rate"] == 0.0833
+    assert (summary["tasks"]["passed"], summary["tasks"]["n"]) == (4, 45)
+    assert (summary["decoys"]["passed"], summary["decoys"]["n"]) == (13, 15)
+    assert (summary["overall"]["passed"], summary["overall"]["n"]) == (17, 60)
+
+
+_TRAJ_PATH = _PATH.parent / "eval_trajectory.py"
+_traj_spec = importlib.util.spec_from_file_location("eval_trajectory", _TRAJ_PATH)
+trajectory = importlib.util.module_from_spec(_traj_spec)
+_traj_spec.loader.exec_module(trajectory)
+
+
+def test_trajectory_matches_is_strict_and_ordered():
+    def attempt(*names):
+        return {"tool_calls": [{"name": n, "args": {}} for n in names]}
+
+    expected = ["snapshots", "stats_flights_per_interval"]
+    assert trajectory.trajectory_matches(attempt(*expected), expected)
+    assert not trajectory.trajectory_matches(attempt(*reversed(expected)), expected)
+    assert not trajectory.trajectory_matches(attempt("snapshots"), expected)  # missing
+    assert not trajectory.trajectory_matches(attempt(*expected, "meta"), expected)  # extra
+    assert not trajectory.trajectory_matches({}, expected)
+    assert not trajectory.trajectory_matches({"tool_calls": None}, expected)
+    assert trajectory.trajectory_matches({}, [])  # no tools expected, none called
+    assert not trajectory.trajectory_matches(attempt("meta"), [])
+
+
+def test_trajectory_check_rejects_a_reordered_or_wrong_path_to_the_same_answer(served):
+    pytest.importorskip("langchain", reason="requires the optional [agent] extra")
+    from langchain_core.messages import AIMessage, ToolMessage
+    from langchain_core.messages.tool import tool_call
+
+    from rtdp.agent.llm import ScriptedChatModel
+    from rtdp.agent.runtime import build_registry
+    from rtdp.agent.tools import ApiToolExecutor
+
+    settings, client, truth = served
+    registry = build_registry(settings, client)
+    executor = ApiToolExecutor(harness.API_BASE, client, registry, max_rows=settings.agent_max_rows)
+    case = next(c for c in harness.scoring.CASES if c["name"] == "time_travel_count")
+    first = truth["first_snapshot_id"]
+    calls = {
+        "snapshots": {},
+        "stats_flights_per_interval": {"interval": "day", "as_of_snapshot_id": first},
+        "flights": {"as_of_snapshot_id": first, "limit": 1000},
+    }
+    answer = f"At snapshot {first} the table held {truth['first_snapshot_rows']} state vectors."
+
+    def run(path):
+        def respond(messages):  # one tool call per turn, then the same final answer
+            done = sum(isinstance(m, ToolMessage) for m in messages)
+            if done < len(path):
+                name = path[done]
+                return AIMessage(content="", tool_calls=[
+                    tool_call(name=name, args=calls[name], id=f"c{done}")
+                ])
+            return AIMessage(content=answer)
+
+        return harness.run_case(case["question"].format(**truth), settings=settings,
+                                llm=ScriptedChatModel(respond), executor=executor,
+                                tools=registry.definitions())
+
+    expected = ["snapshots", "stats_flights_per_interval"]
+    correct = run(expected)
+    reordered = run(["stats_flights_per_interval", "snapshots"])
+    wrong = run(["flights"])
+    for attempt in (correct, reordered, wrong):
+        assert attempt["answer"] == answer
+        # The preregistered (scored) checks pass all three: they cannot see the path.
+        assert harness.scoring.score_attempt(case, truth, attempt)["passed"] is True
+    assert trajectory.trajectory_matches(correct, expected)
+    assert not trajectory.trajectory_matches(reordered, expected)
+    assert not trajectory.trajectory_matches(wrong, expected)

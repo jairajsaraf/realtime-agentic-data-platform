@@ -2,6 +2,15 @@
 
 from __future__ import annotations
 
+import contextvars
+import itertools
+import logging
+import subprocess
+import sys
+import textwrap
+from contextlib import contextmanager
+
+import httpx
 import pytest
 
 pytest.importorskip("langchain", reason="requires the optional [agent] extra")
@@ -9,9 +18,10 @@ pytest.importorskip("langchain", reason="requires the optional [agent] extra")
 from langchain_core.messages import AIMessage  # noqa: E402
 from langchain_core.messages.tool import invalid_tool_call, tool_call  # noqa: E402
 
+from rtdp import telemetry  # noqa: E402
 from rtdp.agent.llm import ScriptedChatModel  # noqa: E402
 from rtdp.agent.loop import run_agent  # noqa: E402
-from rtdp.agent.tools import ToolResult, static_registry  # noqa: E402
+from rtdp.agent.tools import ApiToolExecutor, ToolResult, static_registry  # noqa: E402
 
 TOOLS: list[dict] = static_registry().definitions()
 
@@ -285,3 +295,273 @@ def test_malformed_tool_calls_run_after_well_formed_ones():
     )
     assert [name for name, _ in budget_of_one.calls] == ["flights"]
     assert result.error == "max_tool_calls exhausted"
+
+
+# --- model-call spans (fake tracer; the [agent]-only CI job has no OpenTelemetry) ------------
+_MODEL_SPAN = "chat scripted-model"
+_ALLOWED_MODEL_ATTRS = {
+    "gen_ai.operation.name",
+    "gen_ai.provider.name",
+    "gen_ai.request.model",
+    "gen_ai.response.model",
+    "gen_ai.usage.input_tokens",
+    "gen_ai.usage.output_tokens",
+    "gen_ai.usage.cache_read.input_tokens",
+    "gen_ai.usage.cache_write.input_tokens",
+    "gen_ai.usage.reasoning.output_tokens",
+    "error.type",
+}
+
+
+class _NamedScriptedModel(ScriptedChatModel):
+    model_name: str = "scripted-model"
+
+
+class _FakeSpan:
+    def __init__(self, name, kind, attrs, trace_id, parent):
+        self.name, self.kind, self.trace_id, self.parent = name, kind, trace_id, parent
+        self.attrs = dict(attrs)  # raw, None included
+
+    def set_attribute(self, key, value):
+        self.attrs[key] = value  # raw, None included: the production helper must omit keys itself
+
+
+@pytest.fixture
+def spans(monkeypatch):
+    """Patch the span seam with a contextvar tracer (OTel propagates via contextvars too)."""
+    current: contextvars.ContextVar[_FakeSpan | None] = contextvars.ContextVar("span", default=None)
+    trace_ids = itertools.count(1)
+    finished: list[_FakeSpan] = []
+
+    @contextmanager
+    def fake_span(name, *, kind=None, redact_errors=False, **attrs):
+        parent = current.get()
+        trace_id = parent.trace_id if parent else next(trace_ids)
+        record = _FakeSpan(name, kind, attrs, trace_id, parent)
+        record.redact_errors = redact_errors
+        token = current.set(record)
+        try:
+            yield record
+        finally:
+            current.reset(token)
+            finished.append(record)
+
+    monkeypatch.setattr(telemetry, "span", fake_span)
+    monkeypatch.setattr("rtdp.agent.tools.span", fake_span)
+    return finished, fake_span
+
+
+def _model_spans(finished):
+    return [s for s in finished if s.name == _MODEL_SPAN]
+
+
+def _flights_executor(callsign="SECRETROW1"):
+    def handler(_request):
+        row = {"icao24": "abc", "callsign": callsign}
+        return httpx.Response(200, json={"snapshot_id": 42, "count": 1, "items": [row]})
+
+    return ApiToolExecutor(
+        "http://test", httpx.Client(transport=httpx.MockTransport(handler)), static_registry()
+    )
+
+
+_CANNED = ToolResult("flights", "GET /flights", {}, ok=True, snapshot_id=1, data={})
+
+
+def test_one_model_call_span_per_turn(spans):
+    finished, _ = spans
+    script = [
+        _calls(("c1", "flights", {"icao24": "a"}), usage=_usage(10)),
+        _calls(("c2", "flights", {"icao24": "b"}), usage=_usage(20)),
+        AIMessage(content="done", usage_metadata=_usage(30)),
+    ]
+    result = _run("q", _NamedScriptedModel(script), _FakeExecutor({"flights": _CANNED}))
+    assert len(_model_spans(finished)) == result.turns == 3
+
+    finished.clear()
+    stopped = _run(
+        "loop",
+        _NamedScriptedModel(lambda _m: _calls(("c", "flights", {}))),
+        _FakeExecutor({"flights": _CANNED}),
+        max_turns=3,
+    )
+    assert stopped.complete is False
+    assert len(_model_spans(finished)) == stopped.turns == 3
+
+
+def test_model_call_span_records_usage_and_omits_missing_usage(spans):
+    finished, _ = spans
+    script = [
+        _calls(
+            ("c1", "flights", {}),
+            usage={"input_tokens": 7, "output_tokens": 3, "total_tokens": 10},
+        ),
+        _calls(("c2", "flights", {}), usage=None),
+        AIMessage(
+            content="done",
+            usage_metadata={"input_tokens": 11, "output_tokens": 5, "total_tokens": 16},
+        ),
+    ]
+    _run("q", _NamedScriptedModel(script), _FakeExecutor({"flights": _CANNED}))
+
+    model_spans = _model_spans(finished)
+    assert len(model_spans) == 3
+    for s in model_spans:
+        assert s.kind == "client"
+        assert s.attrs["gen_ai.operation.name"] == "chat"
+        assert s.attrs["gen_ai.provider.name"] == "openai"
+        assert s.attrs["gen_ai.request.model"] == "scripted-model"
+    first, missing, last = (s.attrs for s in model_spans)
+    assert (first["gen_ai.usage.input_tokens"], first["gen_ai.usage.output_tokens"]) == (7, 3)
+    assert (last["gen_ai.usage.input_tokens"], last["gen_ai.usage.output_tokens"]) == (11, 5)
+    assert not [k for k in missing if k.startswith("gen_ai.usage.")]  # absent, not 0/None
+
+
+def _demo_run(fake_span):
+    """Mirror the live demo: a request span around a real ApiToolExecutor run."""
+    script = [
+        _calls(("c1", "flights", {"icao24": "abc"}), usage=_usage(30)),
+        AIMessage(content="ASECRET one record", usage_metadata=_usage(12)),
+    ]
+    with fake_span("rtdp.demo.agent_request") as parent:
+        result = _run(
+            "QSECRET how many flights for abc?", _NamedScriptedModel(script), _flights_executor()
+        )
+    return parent, result
+
+
+def test_model_and_tool_spans_share_the_request_trace(spans):
+    finished, fake_span = spans
+    parent, result = _demo_run(fake_span)
+    assert result.complete is True
+
+    children = [s for s in finished if s is not parent]
+    assert sorted(s.name for s in children) == [_MODEL_SPAN, _MODEL_SPAN, "rtdp.agent.tool_call"]
+    for s in children:
+        assert s.trace_id == parent.trace_id
+        assert s.parent is parent
+
+
+def test_model_call_spans_without_a_parent_are_separate_traces(spans):
+    # Documented limit: with no enclosing request span, each model call is its own root trace.
+    finished, _ = spans
+    script = [_calls(("c1", "flights", {"icao24": "abc"})), AIMessage(content="done")]
+    _run("q", _NamedScriptedModel(script), _flights_executor())
+    model_spans = _model_spans(finished)
+    assert [s.parent for s in model_spans] == [None, None]
+    assert model_spans[0].trace_id != model_spans[1].trace_id
+
+
+def test_spans_carry_no_prompt_answer_or_row_content(spans):
+    finished, fake_span = spans
+    _demo_run(fake_span)
+    assert {s.name for s in finished} >= {_MODEL_SPAN, "rtdp.agent.tool_call"}
+    for s in finished:
+        for value in s.attrs.values():
+            for secret in ("QSECRET", "ASECRET", "SECRETROW1"):
+                assert secret not in str(value), (s.name, value)
+    for s in _model_spans(finished):
+        assert set(s.attrs) <= _ALLOWED_MODEL_ATTRS
+
+
+def test_model_call_span_records_error_type_and_reraises(spans):
+    finished, _ = spans
+    script = [_calls(("c1", "flights", {}))]  # no final turn scripted
+    with pytest.raises(IndexError, match="ran out of scripted responses"):
+        _run("q", _NamedScriptedModel(script), _FakeExecutor({"flights": _CANNED}))
+    model_spans = _model_spans(finished)
+    assert len(model_spans) == 2
+    assert "error.type" not in model_spans[0].attrs
+    assert model_spans[-1].attrs["error.type"] == "IndexError"
+    # The message stays off the span (asserted with a real tracer in tests/test_telemetry.py).
+    assert all(s.redact_errors for s in model_spans)
+
+
+@pytest.mark.parametrize("block_otel_import", [False, True])
+def test_agent_unchanged_and_otel_free_when_telemetry_off(monkeypatch, block_otel_import):
+    monkeypatch.setattr(telemetry, "_tracing_ready", False)
+    had_otel = "opentelemetry" in sys.modules
+    if block_otel_import:
+        monkeypatch.setitem(sys.modules, "opentelemetry", None)  # any import attempt would fail
+
+    records: list[logging.LogRecord] = []
+    handler = logging.Handler()
+    handler.emit = records.append  # type: ignore[method-assign]
+    rtdp_logger = logging.getLogger("rtdp")  # direct handler: works even with propagate=False
+    rtdp_logger.addHandler(handler)
+    try:
+        script = [
+            _calls(("c1", "flights", {"icao24": "abc"}), usage=_usage(30)),
+            AIMessage(content="There is 1 record for abc.", usage_metadata=_usage(12)),
+        ]
+        result = _run("how many for abc?", _NamedScriptedModel(script), _flights_executor("X"))
+    finally:
+        rtdp_logger.removeHandler(handler)
+
+    assert result.complete is True
+    assert result.answer == "There is 1 record for abc."
+    assert result.turns == 2
+    assert result.tokens == 42
+    assert result.citation_line() == "Sources: GET /flights @ snapshot 42"
+    assert not [r for r in records if "failed to start span" in r.getMessage()]
+    if not block_otel_import and not had_otel:
+        assert "opentelemetry" not in sys.modules
+
+
+def test_model_call_span_takes_the_model_name_from_the_real_client(spans, monkeypatch):
+    # The production client, built offline from settings; only its network call is replaced.
+    from langchain_core.outputs import ChatGeneration, ChatResult
+
+    from rtdp.agent.runtime import build_llm_client
+    from rtdp.config import Settings
+
+    settings = Settings(
+        _env_file=None,
+        agent_base_url="http://127.0.0.1:9/v1",
+        agent_model="claude-haiku-5-5",
+        agent_api_key="dummy",
+    )
+    llm = build_llm_client(settings)
+    reply = AIMessage(
+        content="ok",
+        usage_metadata=_usage(9),
+        response_metadata={"model_name": "claude-haiku-5-5-20261001"},
+    )
+
+    def offline_generate(self, messages, stop=None, run_manager=None, **kwargs):
+        return ChatResult(generations=[ChatGeneration(message=reply)])
+
+    monkeypatch.setattr(type(llm), "_generate", offline_generate)
+    result = _run("q", llm, _FakeExecutor({}))
+    assert result.answer == "ok"
+    (model_span,) = [s for s in spans[0] if s.name.startswith("chat")]
+    assert model_span.name == "chat claude-haiku-5-5"
+    assert model_span.attrs["gen_ai.request.model"] == "claude-haiku-5-5"
+    assert model_span.attrs["gen_ai.response.model"] == "claude-haiku-5-5-20261001"
+
+
+def test_agent_run_imports_no_opentelemetry_in_a_fresh_interpreter():
+    # A fresh interpreter, so modules loaded by other tests cannot hide an import. The run itself
+    # must import nothing from opentelemetry. (When the [otel] extra is installed, importing
+    # langsmith already loads opentelemetry.sdk.trace for a type: langsmith/client.py, guarded by
+    # `except ImportError`. That predates the model-call span and sets up no tracing.)
+    code = textwrap.dedent(
+        """
+        import sys
+        from langchain_core.messages import AIMessage
+        from rtdp.agent.llm import ScriptedChatModel
+        from rtdp.agent.loop import run_agent
+        from rtdp.agent.tools import static_registry
+        def otel():
+            return {m for m in sys.modules if m.split(".")[0] == "opentelemetry"}
+        before = otel()
+        result = run_agent(
+            "q", llm=ScriptedChatModel([AIMessage(content="ok")]), executor=None,
+            tools=static_registry().definitions(),
+        )
+        assert result.answer == "ok"
+        print(sorted(otel() - before))
+        """
+    )
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
+    assert out.stdout.strip() == "[]"

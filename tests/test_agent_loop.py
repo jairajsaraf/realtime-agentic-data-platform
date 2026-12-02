@@ -15,8 +15,14 @@ import pytest
 
 pytest.importorskip("langchain", reason="requires the optional [agent] extra")
 
-from langchain_core.messages import AIMessage  # noqa: E402
+from langchain_core.messages import (  # noqa: E402
+    AIMessage,
+    HumanMessage,
+    SystemMessage,
+    ToolMessage,
+)
 from langchain_core.messages.tool import invalid_tool_call, tool_call  # noqa: E402
+from langgraph.checkpoint.memory import InMemorySaver  # noqa: E402
 
 from rtdp import telemetry  # noqa: E402
 from rtdp.agent.llm import ScriptedChatModel  # noqa: E402
@@ -297,6 +303,207 @@ def test_malformed_tool_calls_run_after_well_formed_ones():
     assert result.error == "max_tool_calls exhausted"
 
 
+# --- session memory (checkpointer + thread_id) -------------------------------------------------
+def _ok(snapshot=1):
+    return ToolResult("flights", "GET /flights", {}, ok=True, snapshot_id=snapshot, data={})
+
+
+def _ask(saver, thread, question, llm, executor=None, **kw):
+    executor = executor or _FakeExecutor({"flights": _ok()})
+    return _run(question, llm, executor, checkpointer=saver, thread_id=thread, **kw)
+
+
+def _texts(call):
+    return [str(m.content) for m in call]
+
+
+def _assert_tool_calls_answered(messages):
+    for i, m in enumerate(messages):
+        if isinstance(m, AIMessage):
+            later = {x.tool_call_id for x in messages[i + 1 :] if isinstance(x, ToolMessage)}
+            for tc in m.tool_calls:
+                assert tc["id"] in later, f"dangling tool call {tc['id']}: {messages}"
+
+
+def test_same_thread_second_question_sees_first_turn():
+    llm = ScriptedChatModel(
+        [_calls(("c1", "flights", {})), AIMessage(content="A1"), AIMessage(content="A2")]
+    )
+    saver = InMemorySaver()
+    _ask(saver, "t", "Q1", llm)
+    _ask(saver, "t", "Q2", llm)
+    q2 = llm.calls[-1]
+    assert any(isinstance(m, HumanMessage) and m.content == "Q1" for m in q2)
+    assert any(isinstance(m, AIMessage) and m.content == "A1" for m in q2)
+    assert [i for i, m in enumerate(q2) if isinstance(m, SystemMessage)] == [0]
+
+
+def test_different_thread_does_not_share_history():
+    llm = ScriptedChatModel([AIMessage(content="A1"), AIMessage(content="A2")])
+    saver = InMemorySaver()
+    _ask(saver, "t1", "Q1", llm)
+    _ask(saver, "t2", "Q2", llm)
+    assert "Q1" not in _texts(llm.calls[-1])
+
+
+def test_results_are_per_question_on_one_thread():
+    llm = ScriptedChatModel(
+        [
+            _calls(("c1", "flights", {}), usage=_usage(30)),
+            AIMessage(content="A1", usage_metadata=_usage(10)),
+            AIMessage(content="A2", usage_metadata=_usage(7)),
+        ]
+    )
+    saver = InMemorySaver()
+    r1 = _ask(saver, "t", "Q1", llm)
+    r2 = _ask(saver, "t", "Q2", llm)
+    assert r1.citation_line() == "Sources: GET /flights @ snapshot 1"
+    assert r2.provenance == []
+    assert r2.citation_line() == "Sources: (no tool calls)"
+    assert (r2.turns, r2.tokens) == (1, 7)
+
+
+def test_second_question_provenance_has_only_its_own_calls():
+    llm = ScriptedChatModel(
+        [
+            _calls(("c1", "flights", {})),
+            AIMessage(content="A1"),
+            _calls(("c2", "flights", {})),
+            AIMessage(content="A2"),
+        ]
+    )
+    saver = InMemorySaver()
+    _ask(saver, "t", "Q1", llm, _FakeExecutor({"flights": _ok(1)}))
+    r2 = _ask(saver, "t", "Q2", llm, _FakeExecutor({"flights": _ok(2)}))
+    assert [(p.endpoint, p.snapshot_id) for p in r2.provenance] == [("GET /flights", 2)]
+
+
+def test_tool_budget_is_per_question_on_one_thread():
+    llm = ScriptedChatModel(
+        [
+            _calls(("c1", "flights", {})),
+            _calls(("c2", "flights", {})),
+            _calls(("c3", "flights", {})),
+            AIMessage(content="A2"),
+        ]
+    )
+    saver = InMemorySaver()
+    r1 = _ask(saver, "t", "Q1", llm, max_tool_calls=1)
+    assert r1.error == "max_tool_calls exhausted"
+    r2 = _ask(saver, "t", "Q2", llm, max_tool_calls=2)
+    assert r2.complete and r2.answer == "A2"
+
+
+def test_turn_budget_is_per_question_on_one_thread():
+    llm = ScriptedChatModel(
+        [_calls(("c1", "flights", {})), _calls(("c2", "flights", {})), AIMessage(content="A2")]
+    )
+    saver = InMemorySaver()
+    r1 = _ask(saver, "t", "Q1", llm, max_turns=2)
+    assert r1.error == "max_turns exhausted"
+    r2 = _ask(saver, "t", "Q2", llm, max_turns=2)
+    assert r2.complete and r2.turns == 1
+
+
+def test_refusal_on_second_question_is_reported():
+    llm = ScriptedChatModel(
+        [
+            AIMessage(content="A1"),
+            AIMessage(content="frag", response_metadata={"finish_reason": "content_filter"}),
+        ]
+    )
+    saver = InMemorySaver()
+    assert _ask(saver, "t", "Q1", llm).complete
+    r2 = _ask(saver, "t", "Q2", llm)
+    assert not r2.complete and r2.error == "model refused (content_filter)"
+
+
+def test_refused_fragment_stays_in_history_on_the_same_thread():
+    # Pins current behaviour: the CLI starts a new thread after a refusal for this reason.
+    llm = ScriptedChatModel(
+        [
+            AIMessage(content="frag", response_metadata={"finish_reason": "content_filter"}),
+            AIMessage(content="A2"),
+        ]
+    )
+    saver = InMemorySaver()
+    assert _ask(saver, "t", "Q1", llm).error == "model refused (content_filter)"
+    r2 = _ask(saver, "t", "Q2", llm)
+    assert "frag" in _texts(llm.calls[-1])
+    assert r2.complete and r2.answer == "A2"
+
+
+def _bad_args_call():
+    return AIMessage(
+        content="",
+        invalid_tool_calls=[
+            invalid_tool_call(name="flights", args="{\"icao24\": ", id="m1", error="bad")
+        ],
+    )
+
+
+@pytest.mark.parametrize(
+    ("q1_script", "kw"),
+    [
+        pytest.param(
+            [_calls(("c1", "flights", {})), _calls(("c2", "flights", {}))],
+            {"max_turns": 2},
+            id="max_turns",
+        ),
+        pytest.param(
+            [_calls(("c1", "flights", {}), ("c2", "flights", {}), ("c3", "flights", {}))],
+            {"max_tool_calls": 1},
+            id="tool_budget_mid_response",
+        ),
+        pytest.param(
+            [_calls(("u1", "delete_flights", {})), AIMessage(content="A1")], {}, id="unknown_tool"
+        ),
+        pytest.param([_bad_args_call(), AIMessage(content="A1")], {}, id="malformed_args"),
+    ],
+)
+def test_history_has_no_dangling_tool_calls_after_q1(q1_script, kw):
+    llm = ScriptedChatModel([*q1_script, AIMessage(content="A2")])
+    saver = InMemorySaver()
+    executor = _FakeExecutor(
+        {
+            "flights": _ok(),
+            "delete_flights": ToolResult(
+                "delete_flights", "unknown:delete_flights", {}, ok=False, error="unknown tool"
+            ),
+        }
+    )
+    _ask(saver, "t", "Q1", llm, executor, **kw)
+    r2 = _ask(saver, "t", "Q2", llm, executor)
+    _assert_tool_calls_answered(llm.calls[-1])
+    assert r2.complete
+
+
+def test_tool_crash_is_contained_and_thread_survives():
+    # The real executor owns containment; a raising executor itself would abort the run.
+    def down(_request):
+        raise httpx.ConnectError("down")
+
+    crashing = ApiToolExecutor(
+        "http://test", httpx.Client(transport=httpx.MockTransport(down)), static_registry()
+    )
+    llm = ScriptedChatModel(
+        [_calls(("c1", "flights", {})), AIMessage(content="A1"), AIMessage(content="A2")]
+    )
+    saver = InMemorySaver()
+    r1 = _ask(saver, "t", "Q1", llm, crashing)
+    r2 = _ask(saver, "t", "Q2", llm)
+    assert r1.complete and r2.complete
+    _assert_tool_calls_answered(llm.calls[-1])
+
+
+def test_checkpointer_without_thread_id_is_rejected():
+    with pytest.raises(ValueError, match="thread_id"):
+        _run(
+            "q", ScriptedChatModel([AIMessage(content="x")]), _FakeExecutor({}),
+            checkpointer=InMemorySaver(),
+        )
+
+
 # --- model-call spans (fake tracer; the [agent]-only CI job has no OpenTelemetry) ------------
 _MODEL_SPAN = "chat scripted-model"
 _ALLOWED_MODEL_ATTRS = {
@@ -565,3 +772,14 @@ def test_agent_run_imports_no_opentelemetry_in_a_fresh_interpreter():
     )
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
     assert out.stdout.strip() == "[]"
+
+
+def test_memory_spans_equal_summed_turns(spans):
+    finished, _ = spans
+    llm = _NamedScriptedModel(
+        [_calls(("c1", "flights", {})), AIMessage(content="A1"), AIMessage(content="A2")]
+    )
+    saver = InMemorySaver()
+    r1 = _ask(saver, "t", "Q1", llm)
+    r2 = _ask(saver, "t", "Q2", llm)
+    assert len(_model_spans(finished)) == r1.turns + r2.turns == 3

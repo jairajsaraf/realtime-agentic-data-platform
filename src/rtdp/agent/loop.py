@@ -214,13 +214,20 @@ def run_agent(
     max_tool_calls: int | None = None,
     system_prompt: str = SYSTEM_PROMPT,
     on_event: Callable[[str, object], None] | None = None,
+    checkpointer=None,
+    thread_id: str | None = None,
 ) -> AgentResult:
     """Run the tool-calling agent until the model gives a final answer or a budget is spent.
 
     ``max_turns`` caps model round-trips; ``max_tool_calls`` (when set) caps total tool
     executions across the whole question, enforced per individual call so a single multi-call
     response cannot overshoot it. Tool calls run one at a time, in the order the model gave them.
+
+    An optional ``checkpointer`` plus ``thread_id`` give multi-question memory: later questions on
+    the same thread see earlier messages. Budgets, turns, tokens and provenance stay per question.
     """
+    if checkpointer is not None and thread_id is None:
+        raise ValueError("thread_id is required when a checkpointer is given")
     guard = _LoopGuard(executor, max_tool_calls, on_event)
     middleware: list[AgentMiddleware] = [
         guard,  # first, so a spent tool budget is reported ahead of a spent turn budget
@@ -235,19 +242,27 @@ def run_agent(
         [_as_tool(definition, executor) for definition in tools],
         system_prompt=system_prompt,
         middleware=middleware,
+        checkpointer=checkpointer,
     )
     config = {
         "max_concurrency": 1,  # sequential tool execution, as before
         # A ceiling on graph steps only; the budgets above are what stop the loop.
         "recursion_limit": (max_turns + 1) * (2 * len(middleware) + 3) + 1,
     }
+    if checkpointer is not None:
+        config["configurable"] = {"thread_id": thread_id}
     # Never ship prompts or tool data to LangSmith, whatever LANGSMITH_* says in the environment.
     with tracing_context(enabled=False):
+        prior = (
+            len(agent.get_state(config).values.get("messages", []))
+            if checkpointer is not None
+            else 0
+        )
         state = agent.invoke({"messages": [HumanMessage(question)]}, config=config)
 
     provenance = [
         Provenance(message.artifact.endpoint, message.artifact.snapshot_id)
-        for message in state["messages"]
+        for message in state["messages"][prior:]
         if isinstance(message, ToolMessage) and isinstance(message.artifact, ToolResult)
     ]
     if guard.tool_budget_hit:

@@ -514,26 +514,31 @@ class ApiToolExecutor:
             try:
                 result = self._run_tool(name, arguments)
             except Exception as exc:  # a model argument or API row must not abort the whole run
-                tool = self._registry.get(name)
-                if tool is None:
-                    endpoint = f"unknown:{name}"
-                else:
-                    endpoint = f"GET {tool.path}" if tool.path else f"agent:{name}"
                 # Type name only: str(exc) can carry hostile row text back to the model.
                 result = ToolResult(
-                    name, endpoint, arguments, ok=False, error=f"tool failed: {type(exc).__name__}"
+                    name,
+                    self._endpoint(name),
+                    arguments,
+                    ok=False,
+                    error=f"tool failed: {type(exc).__name__}",
                 )
             _annotate_tool_span(tool_span, result)
             return result
 
-    def _run_tool(self, name: str, arguments: dict) -> ToolResult:
+    def _endpoint(self, name: str) -> str:
         tool = self._registry.get(name)
         if tool is None:
+            return f"unknown:{name}"
+        return f"GET {tool.path}" if tool.path else f"agent:{name}"
+
+    def _run_tool(self, name: str, arguments: dict) -> ToolResult:
+        tool = self._registry.get(name)
+        endpoint = self._endpoint(name)
+        if tool is None:
             return ToolResult(
-                name, f"unknown:{name}", arguments, ok=False,
+                name, endpoint, arguments, ok=False,
                 error=f"unknown tool '{name}'; available: {self._registry.names()}",
             )
-        endpoint = f"GET {tool.path}" if tool.path else f"agent:{name}"
         valid, cleaned, err = _validate_args(tool, arguments)
         if not valid:
             return ToolResult(name, endpoint, arguments, ok=False, error=err)

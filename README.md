@@ -57,6 +57,15 @@ criteria, and scoring code stayed frozen, and in runs 1 and 2 every attempt that
 ended in an endpoint error (the two that completed were decoys that called no tool), so no task
 answer existed to tune the fix against.
 
+Run 4 measured the current agent on Claude Haiku 5.5. It met both bars **only under addendum A3**,
+which was written and pushed before the run. A3 counts the composite `summarize_flights` tool as
+`GET /flights` when checking that a task used an accepted endpoint. Four of the nine task passes
+rest on that rule (`total_count`, `day_count`, `aircraft_record_count`, `time_travel_count`).
+Under the scorer as first frozen, run 4 scores tasks 5/9 and misses the 0.75 bar. Addendum A4
+records that run 4 ran at temperature 1, because this model rejects the 0.0 that runs 1–3 used. So
+between run 3 and run 4 the model, the temperature, the agent's tools, and the scorer all changed:
+the rows are **not** a model-versus-model comparison. With k=1, each case is one sample.
+
 ## Architecture
 
 ```mermaid
@@ -153,7 +162,8 @@ is no auth, rate limiting, or caching yet.
 
 `rtdp agent` is strictly read-only and human-in-the-loop — proposes remediations, never mutates. It
 is built on LangChain's `create_agent` and talks to any OpenAI-compatible
-endpoint through `RTDP_AGENT_BASE_URL`, `RTDP_AGENT_MODEL`, and `RTDP_AGENT_API_KEY`.
+endpoint through `RTDP_AGENT_BASE_URL`, `RTDP_AGENT_MODEL`, and `RTDP_AGENT_API_KEY`. Claude
+Haiku 5.5 also needs `RTDP_AGENT_TEMPERATURE=1`; lower values return HTTP 400 (RUNBOOK section G).
 
 - Tools come from the live OpenAPI schema through a read-only allowlist of GET endpoints, plus
   two composite tools, `diagnose_data_quality` and `summarize_flights`. There is no write tool
@@ -265,7 +275,8 @@ dashboard behind a toggle. The Compose-era dashboard, monitors, and service chec
   `values_present`): a model miss; it said no per-country grouping existed. `time_travel_count`
   (`citation_present`, `snapshot_match`): an integration bug; a 19-digit snapshot id reached the
   tool as a float and rounded to a different id. The executor now rejects
-  such ids with an explanation, but no run measured that change, and run 3's scores are unchanged.
+  such ids with an explanation, and run 3's scores are unchanged. Run 4 passed this case through
+  `summarize_flights`; it does not show whether the rejection path was exercised.
   With one attempt per case the intervals are wide.
 - The agent's data-quality diagnosis is a sample, not an audit, and the eval covers a fixed list of
   cases on a small synthetic dataset.

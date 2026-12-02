@@ -17,7 +17,7 @@ from __future__ import annotations
 import json
 import logging
 import sys
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from typing import TYPE_CHECKING
 
@@ -188,7 +188,9 @@ class _SafeSpan:
 
 
 @contextmanager
-def span(name: str, **attrs: object) -> Iterator[_NoopSpan | _SafeSpan]:
+def span(
+    name: str, *, kind: str | None = None, redact_errors: bool = False, **attrs: object
+) -> Iterator[_NoopSpan | _SafeSpan]:
     """Emit an OpenTelemetry span named ``name`` when tracing is ready; a no-op otherwise.
 
     Callers wrap code unconditionally::
@@ -198,10 +200,14 @@ def span(name: str, **attrs: object) -> Iterator[_NoopSpan | _SafeSpan]:
             ...                                   # the wrapped work
 
     The yielded object always exposes ``set_attribute(key, value)`` (``None``/non-scalar values
-    are skipped). When tracing is off this is a one-boolean-check no-op that imports **nothing**
-    from opentelemetry. Instrumentation errors (span setup, attribute, or teardown) are swallowed
-    and logged; exceptions raised by the wrapped body propagate unchanged — even if the span
-    teardown also fails, the caller still receives the original body exception.
+    are skipped). ``kind`` names an OTel ``SpanKind`` member (e.g. ``"client"``); the default
+    leaves the tracer's default (``INTERNAL``). ``redact_errors=True`` keeps a body exception's
+    message off the span (no exception event, no status description; the status is still ERROR),
+    for spans whose errors may echo prompt or provider text. When tracing is off this is a
+    one-boolean-check no-op that imports **nothing** from opentelemetry. Instrumentation errors
+    (span setup, attribute, or teardown) are swallowed and logged; exceptions raised by the
+    wrapped body propagate unchanged — even if the span teardown also fails, the caller still
+    receives the original body exception.
     """
     if not _tracing_ready:
         yield _NOOP_SPAN
@@ -209,7 +215,12 @@ def span(name: str, **attrs: object) -> Iterator[_NoopSpan | _SafeSpan]:
     try:
         from opentelemetry import trace
 
-        cm = trace.get_tracer(_LOGGER_NAME).start_as_current_span(name)
+        options: dict[str, object] = {}
+        if kind is not None:
+            options["kind"] = trace.SpanKind[kind.upper()]
+        if redact_errors:
+            options.update(record_exception=False, set_status_on_exception=False)
+        cm = trace.get_tracer(_LOGGER_NAME).start_as_current_span(name, **options)
         otel_span = cm.__enter__()  # actually starts the span (sampler/processors run here)
     except Exception:
         get_logger(__name__).warning(
@@ -227,9 +238,70 @@ def span(name: str, **attrs: object) -> Iterator[_NoopSpan | _SafeSpan]:
             safe.set_attribute(key, value)
         yield safe
     finally:
+        if redact_errors and sys.exc_info()[1] is not None:
+            try:
+                otel_span.set_status(trace.Status(trace.StatusCode.ERROR))  # no description
+            except Exception:
+                get_logger(__name__).debug("failed to set span status", exc_info=True)
         try:
             cm.__exit__(*sys.exc_info())
         except Exception:
             get_logger(__name__).debug(
                 "error ending span %r; ignoring instrumentation failure", name, exc_info=True
             )
+
+
+# --- model-call span (OpenTelemetry GenAI semantic conventions) ------------------------------
+# The `gen_ai.client.inference` span from semantic-conventions-genai docs/gen-ai/client-inference.md
+# (status: Development). The attribute names are literals because their constants live in the
+# incubating `opentelemetry.semconv._incubating` module, which only the [otel] extra installs;
+# tests/test_telemetry.py pins each literal to that module. Content (prompts, answers, tool data)
+# is never recorded, matching the spec's default.
+_GEN_AI_OPERATION = "chat"
+# The client is ChatOpenAI speaking the OpenAI wire format, whatever provider sits behind the
+# endpoint; the spec sets this "based on the instrumentation's best knowledge".
+_GEN_AI_PROVIDER = "openai"
+_USAGE_TOTALS = (
+    ("input_tokens", "gen_ai.usage.input_tokens"),
+    ("output_tokens", "gen_ai.usage.output_tokens"),
+)
+# LangChain usage_metadata detail -> spec attribute; recorded only "when available and non-zero".
+# The spec's cache_write name is `cache_creation` in semconv 0.63b1; the spec name is used.
+_USAGE_DETAILS = (
+    ("input_token_details", "cache_read", "gen_ai.usage.cache_read.input_tokens"),
+    ("input_token_details", "cache_creation", "gen_ai.usage.cache_write.input_tokens"),
+    ("output_token_details", "reasoning", "gen_ai.usage.reasoning.output_tokens"),
+)
+
+
+def _is_count(value: object) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def model_call_span(request_model: str | None):
+    """A ``span`` for one model call: named ``chat {model}``, kind CLIENT, no-op when off."""
+    name = f"{_GEN_AI_OPERATION} {request_model}" if request_model else _GEN_AI_OPERATION
+    attrs = {
+        "gen_ai.operation.name": _GEN_AI_OPERATION,
+        "gen_ai.provider.name": _GEN_AI_PROVIDER,
+        "gen_ai.request.model": request_model,
+    }
+    # Provider errors can echo request text, so only the exception type is recorded: the loop
+    # sets `error.type`, and the exception message never reaches the span.
+    return span(name, kind="client", redact_errors=True, **attrs)
+
+
+def record_model_reply(call_span, usage: Mapping | None, metadata: Mapping | None) -> None:
+    """Set token usage and the response model from LangChain ``usage_metadata`` and
+    ``response_metadata``. A count the endpoint did not report stays absent, never 0."""
+    usage = usage or {}
+    for key, attr in _USAGE_TOTALS:
+        if _is_count(usage.get(key)):
+            call_span.set_attribute(attr, usage[key])
+    for group, key, attr in _USAGE_DETAILS:
+        value = (usage.get(group) or {}).get(key)
+        if _is_count(value) and value:
+            call_span.set_attribute(attr, value)
+    model = (metadata or {}).get("model_name")
+    if isinstance(model, str) and model:
+        call_span.set_attribute("gen_ai.response.model", model)

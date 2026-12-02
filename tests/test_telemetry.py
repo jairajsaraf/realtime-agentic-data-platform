@@ -10,7 +10,9 @@ from __future__ import annotations
 import importlib.util
 import json
 import logging
+import subprocess
 import sys
+import textwrap
 
 import httpx
 import pytest
@@ -581,3 +583,149 @@ def test_empty_export_headers_are_unset():
     assert (
         Settings(_env_file=None, otel_exporter_otlp_headers="").otel_exporter_otlp_headers is None
     )
+
+
+# --- Model-call span (OTel GenAI client semconv) ---------------------------------------------
+
+_USAGE = {
+    "input_tokens": 120,
+    "output_tokens": 30,
+    "total_tokens": 150,
+    "input_token_details": {"cache_read": 100, "cache_creation": 7},
+    "output_token_details": {"reasoning": 5},
+}
+_BASE_ATTRS = {
+    "gen_ai.operation.name": "chat",
+    "gen_ai.provider.name": "openai",
+    "gen_ai.request.model": "claude-haiku-5-5",
+}
+
+
+def _model_call_attrs(monkeypatch, request_model, usage, metadata):
+    provider, exporter = _provider_and_exporter()
+    _install_test_tracer(monkeypatch, provider)
+    with telemetry.model_call_span(request_model) as s:
+        telemetry.record_model_reply(s, usage, metadata)
+    (sp,) = exporter.get_finished_spans()
+    return sp, dict(sp.attributes)
+
+
+@otel_required
+def test_model_call_span_records_usage_and_response_model(monkeypatch):
+    from opentelemetry.trace import SpanKind
+
+    sp, attrs = _model_call_attrs(
+        monkeypatch, "claude-haiku-5-5", _USAGE, {"model_name": "claude-haiku-5-5-20261001"}
+    )
+    assert sp.name == "chat claude-haiku-5-5"
+    assert sp.kind == SpanKind.CLIENT
+    assert attrs == {
+        **_BASE_ATTRS,
+        "gen_ai.response.model": "claude-haiku-5-5-20261001",
+        "gen_ai.usage.input_tokens": 120,
+        "gen_ai.usage.output_tokens": 30,
+        "gen_ai.usage.cache_read.input_tokens": 100,
+        "gen_ai.usage.cache_write.input_tokens": 7,
+        "gen_ai.usage.reasoning.output_tokens": 5,
+    }
+
+
+@otel_required
+def test_model_call_span_leaves_unreported_counts_absent_not_zero(monkeypatch):
+    _, attrs = _model_call_attrs(monkeypatch, "claude-haiku-5-5", None, None)
+    assert attrs == _BASE_ATTRS
+    zeros = {
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "input_token_details": {"cache_read": 0, "cache_creation": 0},
+        "output_token_details": {"reasoning": 0},
+    }
+    _, attrs = _model_call_attrs(monkeypatch, "claude-haiku-5-5", zeros, None)
+    # Totals are recorded whenever reported (even 0); zero detail counts are omitted.
+    assert attrs == {**_BASE_ATTRS, "gen_ai.usage.input_tokens": 0, "gen_ai.usage.output_tokens": 0}
+    bad = {"input_tokens": True, "output_tokens": "5"}
+    _, attrs = _model_call_attrs(monkeypatch, "claude-haiku-5-5", bad, None)
+    assert attrs == _BASE_ATTRS
+
+
+@otel_required
+def test_model_call_span_without_model_is_named_chat(monkeypatch):
+    sp, attrs = _model_call_attrs(monkeypatch, None, None, None)
+    assert sp.name == "chat"
+    assert "gen_ai.request.model" not in attrs
+
+
+@otel_required
+def test_model_call_span_attribute_names_match_installed_semconv(monkeypatch):
+    from opentelemetry.semconv._incubating.attributes import gen_ai_attributes as gen_ai
+    from opentelemetry.semconv.attributes.error_attributes import ERROR_TYPE
+
+    _, attrs = _model_call_attrs(
+        monkeypatch, "claude-haiku-5-5", _USAGE, {"model_name": "claude-haiku-5-5-20261001"}
+    )
+    pinned = {
+        gen_ai.GEN_AI_OPERATION_NAME,
+        gen_ai.GEN_AI_PROVIDER_NAME,
+        gen_ai.GEN_AI_REQUEST_MODEL,
+        gen_ai.GEN_AI_RESPONSE_MODEL,
+        gen_ai.GEN_AI_USAGE_INPUT_TOKENS,
+        gen_ai.GEN_AI_USAGE_OUTPUT_TOKENS,
+        gen_ai.GEN_AI_USAGE_CACHE_READ_INPUT_TOKENS,
+        gen_ai.GEN_AI_USAGE_REASONING_OUTPUT_TOKENS,
+    }
+    # Deliberate drift: the GenAI spec says cache_write; semconv 0.63b1 still says cache_creation.
+    assert set(attrs) - pinned == {"gen_ai.usage.cache_write.input_tokens"}
+    assert not hasattr(gen_ai, "GEN_AI_USAGE_CACHE_WRITE_INPUT_TOKENS")
+    assert gen_ai.GEN_AI_USAGE_CACHE_CREATION_INPUT_TOKENS == (
+        "gen_ai.usage.cache_creation.input_tokens"
+    )
+    assert gen_ai.GenAiOperationNameValues.CHAT.value == attrs[gen_ai.GEN_AI_OPERATION_NAME]
+    assert gen_ai.GenAiProviderNameValues.OPENAI.value == attrs[gen_ai.GEN_AI_PROVIDER_NAME]
+    assert ERROR_TYPE == "error.type"  # the agent loop sets this key on failed model calls
+
+
+def test_model_call_span_noop_and_dependency_free_when_disabled(monkeypatch):
+    monkeypatch.setattr(telemetry, "_tracing_ready", False)
+    had_otel = "opentelemetry" in sys.modules
+    with telemetry.model_call_span("m") as s:
+        telemetry.record_model_reply(
+            s, {"input_tokens": 1, "output_tokens": 1}, {"model_name": "m"}
+        )
+    if not had_otel:
+        assert "opentelemetry" not in sys.modules
+
+
+@otel_required
+def test_model_call_span_keeps_exception_text_off_the_span(monkeypatch):
+    # Provider errors can echo prompt text: only the type (set by the loop) and an ERROR status
+    # with no description may reach the span; no exception event, no message anywhere.
+    from opentelemetry.trace import StatusCode
+
+    provider, exporter = _provider_and_exporter()
+    _install_test_tracer(monkeypatch, provider)
+    with pytest.raises(ValueError, match="SECRETPROMPT"):
+        with telemetry.model_call_span("m") as s:
+            s.set_attribute("error.type", "ValueError")
+            raise ValueError("provider echoed: SECRETPROMPT")
+    (sp,) = exporter.get_finished_spans()
+    assert sp.status.status_code == StatusCode.ERROR
+    assert sp.status.description is None
+    assert len(sp.events) == 0
+    assert sp.attributes["error.type"] == "ValueError"
+    assert "SECRETPROMPT" not in sp.to_json()
+
+
+@otel_required
+def test_model_call_path_imports_no_opentelemetry_in_a_fresh_interpreter():
+    # opentelemetry IS importable in this job, so a fresh interpreter makes the check real.
+    code = textwrap.dedent(
+        """
+        import sys
+        from rtdp import telemetry
+        with telemetry.model_call_span("m") as s:
+            telemetry.record_model_reply(s, {"input_tokens": 1, "output_tokens": 1}, None)
+        print(sorted(m for m in sys.modules if m.split(".")[0] == "opentelemetry"))
+        """
+    )
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
+    assert out.stdout.strip() == "[]"

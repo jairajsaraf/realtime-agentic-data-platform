@@ -36,6 +36,7 @@ from langchain_core.messages.tool import tool_call as make_tool_call
 from langchain_core.tools import StructuredTool
 from langsmith import tracing_context
 
+from ..telemetry import model_call_span, record_model_reply
 from .prompts import SYSTEM_PROMPT
 from .tools import ToolResult
 
@@ -157,16 +158,24 @@ class _LoopGuard(AgentMiddleware):
         return None
 
     def wrap_model_call(self, request, handler):
-        response = handler(request)
-        result = []
-        for message in response.result:
-            if isinstance(message, AIMessage):
-                message = _degrade_invalid_tool_calls(message)
-                usage = message.usage_metadata
-                if usage and isinstance(usage.get("total_tokens"), int):
-                    self.tokens = (self.tokens or 0) + usage["total_tokens"]
-                self.last_reply = message
-            result.append(message)
+        # One trace span per model call (no-op unless telemetry is on). This middleware is the
+        # outermost, so the span covers the whole call and the count of spans equals `turns`.
+        with model_call_span(getattr(request.model, "model_name", None)) as call_span:
+            try:
+                response = handler(request)
+            except Exception as exc:
+                call_span.set_attribute("error.type", type(exc).__qualname__)
+                raise
+            result = []
+            for message in response.result:
+                if isinstance(message, AIMessage):
+                    message = _degrade_invalid_tool_calls(message)
+                    usage = message.usage_metadata
+                    if usage and isinstance(usage.get("total_tokens"), int):
+                        self.tokens = (self.tokens or 0) + usage["total_tokens"]
+                    record_model_reply(call_span, usage, message.response_metadata)
+                    self.last_reply = message
+                result.append(message)
         self.turns += 1
         return ModelResponse(result=result, structured_response=response.structured_response)
 

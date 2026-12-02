@@ -511,18 +511,34 @@ class ApiToolExecutor:
         # One span per tool execution, covering every return path below. The result is unchanged;
         # attributes are read from it just before returning (see _annotate_tool_span).
         with span("rtdp.agent.tool_call") as tool_span:
-            result = self._run_tool(name, arguments)
+            try:
+                result = self._run_tool(name, arguments)
+            except Exception as exc:  # a model argument or API row must not abort the whole run
+                # Type name only: str(exc) can carry hostile row text back to the model.
+                result = ToolResult(
+                    name,
+                    self._endpoint(name),
+                    arguments,
+                    ok=False,
+                    error=f"tool failed: {type(exc).__name__}",
+                )
             _annotate_tool_span(tool_span, result)
             return result
 
-    def _run_tool(self, name: str, arguments: dict) -> ToolResult:
+    def _endpoint(self, name: str) -> str:
         tool = self._registry.get(name)
         if tool is None:
+            return f"unknown:{name}"
+        return f"GET {tool.path}" if tool.path else f"agent:{name}"
+
+    def _run_tool(self, name: str, arguments: dict) -> ToolResult:
+        tool = self._registry.get(name)
+        endpoint = self._endpoint(name)
+        if tool is None:
             return ToolResult(
-                name, f"unknown:{name}", arguments, ok=False,
+                name, endpoint, arguments, ok=False,
                 error=f"unknown tool '{name}'; available: {self._registry.names()}",
             )
-        endpoint = f"GET {tool.path}" if tool.path else f"agent:{name}"
         valid, cleaned, err = _validate_args(tool, arguments)
         if not valid:
             return ToolResult(name, endpoint, arguments, ok=False, error=err)

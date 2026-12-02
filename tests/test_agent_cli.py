@@ -127,9 +127,9 @@ def _patch_api(monkeypatch, handler=_api_handler):
 def _patch_llm(monkeypatch, script):
     from rtdp.agent.llm import ScriptedChatModel
 
-    monkeypatch.setattr(
-        "rtdp.agent.runtime.build_llm_client", lambda settings: ScriptedChatModel(script)
-    )
+    model = ScriptedChatModel(script)
+    monkeypatch.setattr("rtdp.agent.runtime.build_llm_client", lambda settings: model)
+    return model
 
 
 def _answer_script():
@@ -203,3 +203,61 @@ def test_cli_agent_missing_model_config_returns_2(monkeypatch, capsys):
     err = capsys.readouterr().err
     assert rc == 2
     assert "No agent model configured" in err
+
+
+def _repl(monkeypatch, *lines):
+    answers = iter([*lines, "quit"])
+    monkeypatch.setattr("builtins.input", lambda _prompt="": next(answers))
+
+
+def _seen(call):
+    return "\n".join(str(m.content) for m in call)
+
+
+@requires_agent_extra
+def test_cli_agent_interactive_memory_shares_earlier_turns(monkeypatch, capsys):
+    from langchain_core.messages import AIMessage
+
+    _patch_api(monkeypatch)
+    model = _patch_llm(monkeypatch, [*_answer_script(), AIMessage(content="A2")])
+    _repl(monkeypatch, "Q1 abc?", "Q2 again?")
+    assert main(["agent", "--interactive", "--memory"]) == 0
+    out = capsys.readouterr().out
+    assert "in this process only" in out and "lost on exit" in out
+    second = _seen(next(c for c in model.calls if "Q2 again?" in _seen(c)))
+    assert "Q1 abc?" in second and "There is 1 record for abc." in second
+    assert "GET /flights @ snapshot 42" in out
+    assert [ln for ln in out.splitlines() if ln.startswith("Sources:")][-1] == (
+        "Sources: (no tool calls)"
+    )
+
+
+@requires_agent_extra
+def test_cli_agent_interactive_without_memory_is_stateless(monkeypatch, capsys):
+    from langchain_core.messages import AIMessage
+
+    _patch_api(monkeypatch)
+    model = _patch_llm(monkeypatch, [AIMessage(content="A1"), AIMessage(content="A2")])
+    _repl(monkeypatch, "Q1 abc?", "Q2 again?")
+    assert main(["agent", "--interactive"]) == 0
+    assert "Memory on" not in capsys.readouterr().out
+    assert "Q1 abc?" not in _seen(model.calls[1])
+
+
+@requires_agent_extra
+def test_cli_agent_memory_resets_after_refusal(monkeypatch, capsys):
+    from langchain_core.messages import AIMessage
+
+    _patch_api(monkeypatch)
+    model = _patch_llm(
+        monkeypatch,
+        [
+            AIMessage(content="frag", response_metadata={"finish_reason": "content_filter"}),
+            AIMessage(content="A2"),
+        ],
+    )
+    _repl(monkeypatch, "Q1 abc?", "Q2 again?")
+    assert main(["agent", "--interactive", "--memory"]) == 0
+    out = capsys.readouterr().out
+    assert "memory reset" in out
+    assert "Q1 abc?" not in _seen(model.calls[1])

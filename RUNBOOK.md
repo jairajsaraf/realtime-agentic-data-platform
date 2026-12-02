@@ -228,6 +228,7 @@ declined to answer.") rather than printing the fragment.
 uv run rtdp agent "How many records are there, and which snapshot answered?"
 uv run rtdp agent "Are there any data-quality issues? Propose fixes."
 uv run rtdp agent --interactive          # REPL; type 'quit' to exit
+uv run rtdp agent --interactive --memory # REPL with follow-ups; memory is in-process only
 uv run rtdp agent "..." --json           # machine-readable: answer + provenance + tokens
 ```
 Success: an answer followed by a `Sources: <endpoint> @ snapshot <id>` line. Exit code `2` with a

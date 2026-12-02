@@ -185,6 +185,7 @@ def _agent(settings: Settings, args: argparse.Namespace) -> int:
 
         # runtime imports the model client lazily; load it now so a partial install gets the hint.
         importlib.import_module("rtdp.agent.llm")
+        from langgraph.checkpoint.memory import InMemorySaver
     except ImportError as exc:
         # Only a missing [agent] SDK means "install the extra"; any other ImportError is a real
         # failure (e.g. a bug inside rtdp.agent) and must surface, not be masked.
@@ -223,8 +224,16 @@ def _agent(settings: Settings, args: argparse.Namespace) -> int:
             print(str(exc), file=sys.stderr)
             return 2
 
+        interactive = args.interactive or not args.question
+        saver = InMemorySaver() if interactive and args.memory else None
+        thread_no = 1
+
         def _ask(question: str) -> None:
-            result = answer_question(settings, question, llm=llm, client=client)
+            nonlocal thread_no
+            result = answer_question(
+                settings, question, llm=llm, client=client,
+                checkpointer=saver, thread_id=f"cli-{thread_no}" if saver else None,
+            )
             if args.json:
                 import json
 
@@ -242,9 +251,17 @@ def _agent(settings: Settings, args: argparse.Namespace) -> int:
             else:
                 print(result.answer)
                 print(result.citation_line())
+            if saver and (result.error or "").startswith("model refused"):
+                thread_no += 1
+                print("(memory reset: the model declined, so earlier turns are dropped)")
 
-        if args.interactive or not args.question:
+        if interactive:
             print("rtdp agent — interactive mode. Ask a question, or type 'quit' to exit.")
+            if saver:
+                print(
+                    "Memory on: follow-up questions share this session. "
+                    "It lives in this process only and is lost on exit."
+                )
             while True:
                 try:
                     question = input("agent> ").strip()
@@ -351,6 +368,14 @@ def main(argv: list[str] | None = None) -> int:
     )
     agent.add_argument(
         "--max-turns", type=int, default=None, help="tool-call budget per question"
+    )
+    agent.add_argument(
+        "--memory",
+        action="store_true",
+        help=(
+            "interactive mode only: remember earlier questions and answers in this session "
+            "(in-process only; lost on exit, not persisted)"
+        ),
     )
     agent.add_argument(
         "--json", action="store_true", help="emit JSON (answer + provenance) instead of text"

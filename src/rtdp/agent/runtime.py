@@ -73,6 +73,8 @@ def answer_question(
     llm: BaseChatModel | None = None,
     client=None,
     on_event: Callable[[str, object], None] | None = None,
+    checkpointer=None,
+    thread_id: str | None = None,
 ) -> AgentResult:
     """Answer one question end-to-end. Injectable ``llm``/``client`` keep this offline-testable."""
     own_client = client is None
@@ -92,6 +94,8 @@ def answer_question(
             max_turns=settings.agent_max_turns,
             max_tool_calls=settings.agent_max_tool_calls,
             on_event=on_event,
+            checkpointer=checkpointer,
+            thread_id=thread_id,
         )
     finally:
         if own_client:

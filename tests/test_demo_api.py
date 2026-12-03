@@ -364,3 +364,325 @@ def test_provider_side_value_errors_are_not_internal(backend, error, code):
     with TestClient(space.create_demo_app(backend, answer=answer)) as client:
         response = client.post("/demo/ask", headers=AUTH, json={"question": "count"})
     assert (response.status_code, response.json()["detail"]["code"]) == (502, code)
+
+
+def parse_sse(text):
+    events, name, lines = [], None, []
+    for line in text.split("\n") + [""]:
+        if line.startswith(":"):
+            continue
+        if line.startswith("event:"):
+            name = line[6:].strip()
+        elif line.startswith("data:"):
+            lines.append(line[5:].strip())
+        elif not line and name is not None:
+            events.append((name, json.loads("\n".join(lines))))
+            name, lines = None, []
+    return events
+
+
+def streaming_answer(seen=None):
+    def answer(settings, question, **kwargs):
+        if seen is not None:
+            seen.append(kwargs)
+        emit = kwargs["on_event"]
+        emit("tool_call", {"name": "flights"})
+        emit(
+            "tool_result",
+            {"snapshot_id": 9007199254740993, "error": "x https://u:pw@read.example/a"},
+        )
+        emit("text", {"turn": 1, "text": "Five "})
+        emit("text", {"turn": 1, "text": "aircraft."})
+        return Result()
+
+    return answer
+
+
+def admission_lock(app):
+    endpoint = next(r.endpoint for r in app.routes if getattr(r, "path", "") == "/demo/ask/stream")
+    cells = dict(zip(endpoint.__code__.co_freevars, endpoint.__closure__, strict=True))
+    return cells["admission"].cell_contents
+
+
+def stream_app(backend, answer, clock=None):
+    kwargs = {"clock": clock} if clock else {}
+    return space.create_demo_app(backend, answer=answer, **kwargs)
+
+
+def test_stream_event_order_headers_and_done_matches_ask(backend):
+    original = backend.settings
+    backend.settings = original.model_copy(update={"agent_api_url": "https://read.example/api"})
+    seen, now = [], [0.0]
+    try:
+        with TestClient(stream_app(backend, streaming_answer(seen), lambda: now[0])) as client:
+            ask = client.post("/demo/ask", headers=AUTH, json={"question": "count"})
+            now[0] += 11
+            response = client.post("/demo/ask/stream", headers=AUTH, json={"question": "count"})
+    finally:
+        backend.settings = original
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/event-stream")
+    assert response.headers["cache-control"] == "no-cache"
+    assert response.headers["x-accel-buffering"] == "no"
+    events = parse_sse(response.text)
+    assert [name for name, _ in events] == [
+        "tool_call",
+        "tool_result",
+        "text",
+        "text",
+        "done",
+    ]
+    assert events[1][1]["snapshot_id"] == "9007199254740993"
+    assert events[1][1]["error"] == "x [read API]/a"
+    assert events[2][1] == {"turn": 1, "text": "Five "}
+    assert events[-1][1] == ask.json()
+    assert "stream_text" not in seen[0] and seen[1]["stream_text"] is True
+    assert "pw" not in response.text and "read.example" not in response.text
+
+
+def test_stream_real_agent_run_matches_ask(backend):
+    pytest.importorskip("langchain", reason="requires the optional [agent] extra")
+    from langchain_core.messages import AIMessage
+    from langchain_core.messages.tool import tool_call
+
+    from rtdp.agent.llm import ScriptedChatModel
+    from rtdp.agent.runtime import answer_question
+
+    def real(settings, question, **kw):
+        script = [
+            AIMessage(
+                content="Checking. ", tool_calls=[tool_call(name="flights", args={}, id="c1")]
+            ),
+            AIMessage(content="Five aircraft are in the data."),
+        ]
+        return answer_question(settings, question, llm=ScriptedChatModel(script), **kw)
+
+    now = [0.0]
+    with TestClient(stream_app(backend, real, lambda: now[0])) as client:
+        ask = client.post("/demo/ask", headers=AUTH, json={"question": "count"})
+        now[0] += 11
+        response = client.post("/demo/ask/stream", headers=AUTH, json={"question": "count"})
+    events = parse_sse(response.text)
+    kinds = [name for name, _ in events]
+    first_tool = kinds.index("tool_call")
+    assert kinds[:first_tool] and set(kinds[:first_tool]) == {"text"}
+    assert kinds[first_tool : first_tool + 2] == ["tool_call", "tool_result"]
+    assert set(kinds[first_tool + 2 : -1]) == {"text"} and kinds[first_tool + 2 : -1]
+    assert kinds[-1] == "done" and kinds.count("done") == 1
+    final = [d["text"] for n, d in events if n == "text" and d["turn"] == 2]
+    assert "".join(final) == "Five aircraft are in the data."
+    assert events[-1][1] == ask.json()
+    provenance = events[-1][1]["provenance"]
+    assert provenance
+    assert all(p["snapshot_id"] is None or isinstance(p["snapshot_id"], str) for p in provenance)
+
+
+def test_stream_route_absent_without_fastapi_sse(backend, monkeypatch):
+    monkeypatch.setitem(sys.modules, "fastapi.sse", None)
+    app = space.create_demo_app(backend, answer=lambda *a, **kw: Result())
+    with TestClient(app) as client:
+        stream = client.post("/demo/ask/stream", headers=AUTH, json={"question": "count"})
+        ask = client.post("/demo/ask", headers=AUTH, json={"question": "count"})
+    assert (stream.status_code, ask.status_code) == (404, 200)
+
+
+def test_stream_pre_run_failures_match_ask(backend):
+    now = [0.0]
+    app = stream_app(backend, lambda *a, **kw: Result(), lambda: now[0])
+    with TestClient(app) as client:
+        for path in ("/demo/ask", "/demo/ask/stream"):
+            assert client.post(path, json={"question": "q"}).status_code == 401
+            wrong = {"Authorization": "Bearer wrong"}
+            assert client.post(path, headers=wrong, json={"question": "q"}).status_code == 401
+            assert client.post(path, headers=AUTH, content=b"x" * 17000).status_code == 413
+            for question in (" ", "x" * 2001):
+                assert (
+                    client.post(path, headers=AUTH, json={"question": question}).status_code == 422
+                )
+        blank = [
+            client.post(p, headers=AUTH, json={"question": " "}).json()
+            for p in ("/demo/ask", "/demo/ask/stream")
+        ]
+        assert blank[0] == blank[1]
+        # cooldown: the first run set last_started at t=0
+        assert (
+            client.post("/demo/ask/stream", headers=AUTH, json={"question": "a"}).status_code == 200
+        )
+        replies = [
+            client.post(p, headers=AUTH, json={"question": "b"})
+            for p in ("/demo/ask", "/demo/ask/stream")
+        ]
+        assert [r.status_code for r in replies] == [429, 429]
+        assert replies[0].json() == replies[1].json()
+        assert replies[0].json()["detail"]["code"] == "cooldown"
+
+
+def test_stream_quota_busy_and_unconfigured_match_ask(backend):
+    now = [0.0]
+    app = stream_app(backend, lambda *a, **kw: Result(), lambda: now[0])
+    with TestClient(app) as client:
+        post = lambda p: client.post(p, headers=AUTH, json={"question": "q"})  # noqa: E731
+        lock = admission_lock(app)
+        with lock:
+            busy = [post("/demo/ask"), post("/demo/ask/stream")]
+        assert [r.status_code for r in busy] == [429, 429]
+        assert busy[0].json() == busy[1].json() and busy[0].json()["detail"]["code"] == "busy"
+        for _ in range(60):
+            assert post("/demo/ask/stream").status_code == 200
+            now[0] += 11
+        quota = [post("/demo/ask"), post("/demo/ask/stream")]
+        assert [r.status_code for r in quota] == [429, 429]
+        assert quota[0].json() == quota[1].json() and quota[0].json()["detail"]["code"] == "quota"
+    with TestClient(space.create_demo_app(backend)) as client:
+        with patch.object(backend.settings, "agent_model", None):
+            replies = [
+                client.post(p, headers=AUTH, json={"question": "q"})
+                for p in ("/demo/ask", "/demo/ask/stream")
+            ]
+    assert [r.status_code for r in replies] == [503, 503]
+    assert replies[0].json() == replies[1].json()
+    assert replies[0].json()["detail"]["code"] == "unconfigured"
+
+
+@pytest.mark.parametrize(
+    ("error", "code"),
+    [
+        (RuntimeError("private provider body"), "provider_error"),
+        (TimeoutError("private"), "timeout"),
+    ],
+)
+def test_stream_error_terminal_and_admission_released(backend, error, code):
+    now = [0.0]
+
+    def answer(settings, question, **kwargs):
+        kwargs["on_event"]("text", {"turn": 1, "text": "partial"})
+        raise error
+
+    with TestClient(stream_app(backend, answer, lambda: now[0])) as client:
+        ask = client.post("/demo/ask", headers=AUTH, json={"question": "q"})
+        now[0] += 11
+        response = client.post("/demo/ask/stream", headers=AUTH, json={"question": "q"})
+        events = parse_sse(response.text)
+        assert [name for name, _ in events] == ["text", "error"]
+        assert events[-1][1] == {"detail": ask.json()["detail"]}
+        assert events[-1][1]["detail"]["code"] == code
+        assert "private" not in response.text
+        now[0] += 11
+        assert client.post("/demo/ask", headers=AUTH, json={"question": "q"}).status_code != 429
+        assert client.get("/demo/status", headers=AUTH).json()["busy"] is False
+
+
+def test_stream_admission_released_after_normal_run(backend):
+    now = [0.0]
+    with TestClient(stream_app(backend, streaming_answer(), lambda: now[0])) as client:
+        assert (
+            client.post("/demo/ask/stream", headers=AUTH, json={"question": "q"}).status_code == 200
+        )
+        now[0] += 11
+        assert (
+            client.post("/demo/ask/stream", headers=AUTH, json={"question": "q"}).status_code == 200
+        )
+
+
+def test_stream_unexpected_worker_exception_ends_with_error_event(backend, monkeypatch):
+    def boom(*args, **kwargs):
+        raise ValueError("private detail")
+
+    # run_question calls urlsplit before its own try, so this reaches the worker's handler
+    monkeypatch.setattr(space, "urlsplit", boom)
+    with TestClient(stream_app(backend, lambda *a, **kw: Result())) as client:
+        response = client.post("/demo/ask/stream", headers=AUTH, json={"question": "q"})
+        assert client.get("/demo/status", headers=AUTH).json()["busy"] is False
+    assert response.status_code == 200
+    assert parse_sse(response.text) == [
+        (
+            "error",
+            {"detail": {"code": "internal_error", "message": "The model request failed."}},
+        )
+    ]
+    assert "private detail" not in response.text
+
+
+def test_stream_sends_keepalive_comment_while_idle(backend, monkeypatch):
+    import time
+
+    monkeypatch.setattr(space, "STREAM_KEEPALIVE_SECONDS", 0.05)
+
+    def answer(settings, question, **kwargs):
+        time.sleep(0.3)
+        kwargs["on_event"]("text", {"turn": 1, "text": "hi"})
+        return Result()
+
+    with TestClient(stream_app(backend, answer)) as client:
+        response = client.post("/demo/ask/stream", headers=AUTH, json={"question": "q"})
+    assert response.text.index(": ping") < response.text.index("event: text")
+
+
+def test_stream_client_disconnect_stops_the_run_and_frees_admission(backend):
+    import asyncio
+    import time
+
+    release = threading.Event()
+    outcome = []
+
+    def answer(settings, question, **kwargs):
+        kwargs["on_event"]("text", {"turn": 1, "text": "first"})
+        release.wait(5)
+        try:
+            kwargs["on_event"]("text", {"turn": 1, "text": "second"})
+        except BaseException as exc:
+            outcome.append(type(exc).__name__)
+            raise
+        outcome.append("not stopped")
+        return Result()
+
+    app = stream_app(backend, answer)
+
+    async def drive():
+        payload = json.dumps({"question": "q"}).encode()
+        scope = {
+            "type": "http",
+            "asgi": {"version": "3.0"},
+            "http_version": "1.1",
+            "method": "POST",
+            "scheme": "http",
+            "path": "/demo/ask/stream",
+            "raw_path": b"/demo/ask/stream",
+            "query_string": b"",
+            "root_path": "",
+            "headers": [
+                (b"authorization", AUTH["Authorization"].encode()),
+                (b"content-type", b"application/json"),
+                (b"content-length", str(len(payload)).encode()),
+            ],
+            "client": ("127.0.0.1", 1),
+            "server": ("testserver", 80),
+        }
+        sent_body, served = asyncio.Event(), [False]
+
+        async def receive():
+            if not served[0]:
+                served[0] = True
+                return {"type": "http.request", "body": payload, "more_body": False}
+            await sent_body.wait()
+            return {"type": "http.disconnect"}
+
+        async def send(message):
+            body = message.get("body", b"")
+            if message["type"] == "http.response.body" and b"event: text" in body:
+                sent_body.set()
+
+        await asyncio.wait_for(app(scope, receive, send), 10)
+
+    asyncio.run(drive())
+    release.set()
+    deadline = time.monotonic() + 5
+    while not outcome and time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert outcome == ["_ClientGone"]
+    with TestClient(app) as client:
+        while (
+            client.get("/demo/status", headers=AUTH).json()["busy"] and time.monotonic() < deadline
+        ):
+            time.sleep(0.01)
+        assert client.get("/demo/status", headers=AUTH).json()["busy"] is False

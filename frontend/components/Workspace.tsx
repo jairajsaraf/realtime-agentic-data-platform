@@ -2,6 +2,7 @@
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { deriveAircraft, type MapFrame } from "../lib/map-data";
+import { sseParser } from "../lib/sse";
 const FlightMap = dynamic(() => import("./FlightMap"), { ssr: false, loading: () => <div className="map-loading">Loading map…</div> });
 interface Status {
     status: string;
@@ -44,7 +45,7 @@ export default function Workspace({ embedUrl, publicUrl }: {
     embedUrl: string | null;
     publicUrl: string | null;
 }) {
-    const [exploring, setExploring] = useState(false), [question, setQuestion] = useState(suggestions[0]), [status, setStatus] = useState<Status | null>(null), [connection, setConnection] = useState("Connecting to the demo backend…"), [frame, setFrame] = useState<MapFrame | null>(null), [mapError, setMapError] = useState(""), [tileError, setTileError] = useState(false), [selected, setSelected] = useState<string | null>(null), [answer, setAnswer] = useState<Answer | null>(null), [running, setRunning] = useState(false), [error, setError] = useState(""), [showObservability, setShowObservability] = useState(false), [embedDelayed, setEmbedDelayed] = useState(false), [clock, setClock] = useState(Date.now()), [statusRetry, setStatusRetry] = useState(0), [asked, setAsked] = useState("");
+    const [exploring, setExploring] = useState(false), [question, setQuestion] = useState(suggestions[0]), [status, setStatus] = useState<Status | null>(null), [connection, setConnection] = useState("Connecting to the demo backend…"), [frame, setFrame] = useState<MapFrame | null>(null), [mapError, setMapError] = useState(""), [tileError, setTileError] = useState(false), [selected, setSelected] = useState<string | null>(null), [answer, setAnswer] = useState<Answer | null>(null), [running, setRunning] = useState(false), [error, setError] = useState(""), [showObservability, setShowObservability] = useState(false), [embedDelayed, setEmbedDelayed] = useState(false), [clock, setClock] = useState(Date.now()), [statusRetry, setStatusRetry] = useState(0), [asked, setAsked] = useState(""), [draft, setDraft] = useState({ turn: -1, text: "" }), [live, setLive] = useState<{ kind: string; data: unknown }[]>([]);
     const exploreButton = useRef<HTMLButtonElement>(null), mapTitle = useRef<HTMLHeadingElement>(null), workspace = useRef<HTMLElement>(null), mapRegion = useRef<HTMLDivElement>(null);
     const failTiles = useCallback(() => setTileError(true), []), select = useCallback((id: string) => setSelected(id), []);
     const data = useMemo(() => frame ? deriveAircraft(frame, clock, selected) : { aircraft: [], markerLimited: false, observedAircraft: 0 }, [frame, clock, selected]);
@@ -107,14 +108,26 @@ export default function Workspace({ embedUrl, publicUrl }: {
     function toggleMap() { setExploring(v => !v); if (exploring)
         exploreButton.current?.focus(); }
     async function ask(e: React.FormEvent) { e.preventDefault(); if (running)
-        return; setAsked(question); setRunning(true); setError(""); setAnswer(null); try {
-        setAnswer(await reply<Answer>(await fetch("/api/ask", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ question }), signal: AbortSignal.timeout(245000) })));
+        return; setAsked(question); setRunning(true); setError(""); setAnswer(null); setDraft({ turn: -1, text: "" }); setLive([]); let reader: ReadableStreamDefaultReader<Uint8Array> | undefined; try {
+        const response = await fetch("/api/ask", { method: "POST", headers: { "Content-Type": "application/json", Accept: "text/event-stream" }, body: JSON.stringify({ question }), signal: AbortSignal.timeout(245000) });
+        if (!(response.headers.get("content-type") ?? "").startsWith("text/event-stream") || !response.body) { setAnswer(await reply<Answer>(response)); return; }
+        reader = response.body.getReader(); const decoder = new TextDecoder(); let finished = false;
+        const handle = (kind: string, raw: string) => {
+            if (finished) return; let data: any; try { data = JSON.parse(raw); } catch { return; }
+            if (kind === "tool_call" || kind === "tool_result") { setDraft({ turn: -1, text: "" }); setLive(l => [...l, { kind, data }]); }
+            else if (kind === "text" && typeof data?.text === "string") setDraft(d => d.turn === data.turn ? { turn: d.turn, text: d.text + data.text } : { turn: data.turn, text: data.text });
+            else if (kind === "done") { finished = true; if (!data || typeof data.answer !== "string" || !Array.isArray(data.provenance) || !Array.isArray(data.tool_events)) setError("Invalid agent response."); else setAnswer(data); }
+            else if (kind === "error") { finished = true; setError(typeof data?.detail?.message === "string" ? data.detail.message : "The model request failed."); }
+        };
+        const feed = sseParser(handle);
+        while (!finished) { const { value, done } = await reader.read(); feed(done ? decoder.decode() : decoder.decode(value, { stream: true }), done); if (done) break; }
+        if (!finished) setError("The connection closed before the answer arrived. It has not been retried.");
     }
     catch (e) {
-        setError(e instanceof Error ? e.message : "Request failed. It has not been retried.");
+        setError(reader ? "The connection closed before the answer arrived. It has not been retried." : e instanceof Error ? e.message : "Request failed. It has not been retried.");
     }
     finally {
-        setRunning(false);
+        void reader?.cancel().catch(() => {}); setDraft({ turn: -1, text: "" }); setLive([]); setRunning(false);
     } }
     return <div className="app">
  <header className="topbar">
@@ -139,13 +152,15 @@ export default function Workspace({ embedUrl, publicUrl }: {
     <textarea id="question" maxLength={2000} required value={question} onChange={e => setQuestion(e.target.value)} aria-describedby="connection"/>
     <div className="suggestions">{suggestions.map((s, i) => <button key={s} onClick={() => setQuestion(s)} type="button" aria-pressed={question === s}>{["Count aircraft", "Inspect DEMO03", "Diagnose quality"][i]}</button>)}</div>
     <div className="composer-footer">
-     <p id="connection" className={`connection ${status?.model_configured ? "ok" : "wait"}`} role="status">{running ? "The agent is working. Tool evidence will appear with the completed answer." : connection}</p>
+     <p id="connection" className={`connection ${status?.model_configured ? "ok" : "wait"}`} role="status">{running ? "The agent is working. Tool calls and draft text appear as they happen." : connection}</p>
      <button className="button primary" disabled={running || !status?.model_configured}>{running ? "Agent running…" : "Ask agent"}</button>
     </div>
     {!status?.model_configured && <button type="button" className="button retry" onClick={() => setStatusRetry(v => v + 1)}>Retry connection</button>}
    </form>
    {asked && <p className="asked"><span className="speaker">You asked</span>{asked}</p>}
    {error && <p className="error" role="alert">{error}</p>}
+   {running && live.length > 0 && <div className="term" role="group" aria-label="Live tool log" aria-live="polite"><div className="term-bar">live tool log</div><div className="term-body">{live.map((l, i) => <div key={i} className="term-entry"><div className="term-line"><span className="term-prompt" aria-hidden="true">$</span> <strong>{l.kind}</strong></div><pre>{JSON.stringify(l.data, null, 2)}</pre></div>)}</div></div>}
+   {running && draft.text && <section className="answer" aria-live="polite"><h3 className="speaker">Drafting…</h3><p className="meta">Draft only, not yet the answer.</p><p className="answer-copy">{draft.text}</p></section>}
    {answer && <section className="answer" aria-live="polite">
     <h3 className="speaker">{answer.complete ? "Agent answer" : "Incomplete answer"}</h3>
     <p className="answer-copy">{answer.answer}</p>

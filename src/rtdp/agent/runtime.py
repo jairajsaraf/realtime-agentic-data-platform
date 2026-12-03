@@ -73,6 +73,7 @@ def answer_question(
     llm: BaseChatModel | None = None,
     client=None,
     on_event: Callable[[str, object], None] | None = None,
+    stream_text: bool = False,
     checkpointer=None,
     thread_id: str | None = None,
 ) -> AgentResult:
@@ -94,6 +95,7 @@ def answer_question(
             max_turns=settings.agent_max_turns,
             max_tool_calls=settings.agent_max_tool_calls,
             on_event=on_event,
+            stream_text=stream_text,
             checkpointer=checkpointer,
             thread_id=thread_id,
         )

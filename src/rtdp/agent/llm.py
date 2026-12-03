@@ -13,12 +13,14 @@ The agent loop (:mod:`rtdp.agent.loop`) drives any LangChain chat model. Two are
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+import json
+import re
+from collections.abc import Callable, Iterator, Sequence
 from typing import Any
 
 from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
-from langchain_core.messages import AIMessage, BaseMessage
-from langchain_core.outputs import ChatGeneration, ChatResult
+from langchain_core.messages import AIMessage, AIMessageChunk, BaseMessage
+from langchain_core.outputs import ChatGeneration, ChatGenerationChunk, ChatResult
 from langchain_openai import ChatOpenAI
 from pydantic import Field
 
@@ -77,6 +79,10 @@ class ScriptedChatModel(GenericFakeChatModel):
     ``(messages) -> AIMessage``. Running past the end of a list raises ``IndexError``, surfacing an
     under-scripted test rather than hanging. ``bind_tools`` is a no-op: the script, not the tool
     schema, decides which tools are "called". Offline — no network or keys.
+
+    Streams wire-like chunks (text pieces, then a last chunk with the tool calls and metadata);
+    there is always at least one chunk, so tool-only turns no longer hit "No generations found
+    in stream.".
     """
 
     responder: Callable[[list[BaseMessage]], AIMessage] | None = None
@@ -106,6 +112,34 @@ class ScriptedChatModel(GenericFakeChatModel):
             return super()._generate(messages, stop=stop, run_manager=run_manager, **kwargs)
         except StopIteration:
             raise IndexError("ScriptedChatModel ran out of scripted responses") from None
+
+    def _stream(
+        self,
+        messages: list[BaseMessage],
+        stop: list[str] | None = None,
+        run_manager: Any = None,
+        **kwargs: Any,
+    ) -> Iterator[ChatGenerationChunk]:
+        # The base class reports each yielded chunk to the callbacks; do not do it here too.
+        message = self._generate(messages, stop=stop, **kwargs).generations[0].message
+        text = message.content if isinstance(message.content, str) else message.text
+        for piece in filter(None, re.split(r"(?<=\s)", text)):
+            yield ChatGenerationChunk(message=AIMessageChunk(content=piece, id=message.id))
+        calls = [(c["name"], json.dumps(c["args"]), c["id"]) for c in message.tool_calls]
+        calls += [(c["name"], c["args"], c["id"]) for c in message.invalid_tool_calls]
+        yield ChatGenerationChunk(
+            message=AIMessageChunk(
+                content="",
+                id=message.id,
+                tool_call_chunks=[
+                    {"name": n, "args": a, "id": i, "index": k} for k, (n, a, i) in enumerate(calls)
+                ],
+                response_metadata=dict(message.response_metadata),
+                usage_metadata=message.usage_metadata,
+                additional_kwargs=dict(message.additional_kwargs),
+                chunk_position="last",
+            )
+        )
 
     def bind_tools(self, tools: Sequence[Any], **kwargs: Any) -> ScriptedChatModel:
         return self

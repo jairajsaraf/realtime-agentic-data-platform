@@ -1160,7 +1160,10 @@ either backend credentials or model keys in public variables.
 The demo app (`deploy/hf-space/app.py`, on the VM or the Space) keeps the Gradio SDK
 and runs an outer FastAPI demo transport. Its
 `/demo/status`, `/demo/map`, and `/demo/ask` routes are authenticated and separate
-from Stage 2A. Core `/health` and `/livez` retain their original semantics.
+from Stage 2A. `POST /demo/ask/stream` streams the same run as Server-Sent Events
+(tool calls, tool results and draft answer text as they happen, then one `done` with the
+same body as `/demo/ask`, or `error`) under the same auth and limits; `/demo/ask` stays as
+the fallback. Core `/health` and `/livez` retain their original semantics.
 Install the existing `[agent,otel]` extras using the deployed commit's SHA pin.
 
 Default `RTDP_DEMO_DATA_MODE=synthetic` seeds five synthetic aircraft with 155

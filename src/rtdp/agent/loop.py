@@ -13,7 +13,8 @@ that emits many tool calls cannot exceed the configured tool-call budget. :class
 what the built-ins do not: it stops the run as soon as the tool budget has blocked a call (instead
 of granting the model another turn), counts turns and tokens, degrades malformed tool-call JSON to
 ``{}`` for the executor's own validation, and routes unknown tool names to the executor so the
-attempt is recorded like any other tool result.
+attempt is recorded like any other tool result. ``stream_text=True`` opts in to streaming the
+model's text to ``on_event`` as it is generated.
 """
 
 from __future__ import annotations
@@ -31,6 +32,7 @@ from langchain.agents.middleware import (
     hook_config,
 )
 from langchain.agents.middleware.tool_call_limit import ToolCallLimitState
+from langchain_core.callbacks import BaseCallbackHandler
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from langchain_core.messages.tool import tool_call as make_tool_call
 from langchain_core.tools import StructuredTool
@@ -200,6 +202,32 @@ class _LoopGuard(AgentMiddleware):
         return message
 
 
+class _TextTap(BaseCallbackHandler):
+    """The tap methods make langchain's ``_should_stream`` pick the model's streaming path;
+    ``raise_error`` lets an ``on_event`` exception (e.g. a closed client) stop the run."""
+
+    run_inline = True
+    raise_error = True
+
+    def __init__(self, guard: _LoopGuard, on_event: Callable[[str, object], None]) -> None:
+        self._guard = guard
+        self._on_event = on_event
+
+    def tap_output_iter(self, run_id, output):
+        return output
+
+    def tap_output_aiter(self, run_id, output):
+        return output
+
+    def on_llm_new_token(self, token, *, chunk=None, **kwargs):
+        if chunk is not None:
+            text = chunk.message.text
+        else:
+            text = token if isinstance(token, str) else ""
+        if text:
+            self._on_event("text", {"turn": self._guard.turns + 1, "text": text})
+
+
 def _reply_text(message: AIMessage) -> str:
     return message.content if isinstance(message.content, str) else message.text
 
@@ -214,6 +242,7 @@ def run_agent(
     max_tool_calls: int | None = None,
     system_prompt: str = SYSTEM_PROMPT,
     on_event: Callable[[str, object], None] | None = None,
+    stream_text: bool = False,
     checkpointer=None,
     thread_id: str | None = None,
 ) -> AgentResult:
@@ -223,11 +252,18 @@ def run_agent(
     executions across the whole question, enforced per individual call so a single multi-call
     response cannot overshoot it. Tool calls run one at a time, in the order the model gave them.
 
+    ``stream_text`` streams the model's text to ``on_event`` as ``("text", {"turn", "text"})``;
+    text of a turn that ended in tool calls is preamble. On a complete run the chunks of turn
+    ``result.turns`` concatenate to ``result.answer``; budget stops and refusals return their
+    fixed answer (already-streamed text is a draft, not the answer).
+
     An optional ``checkpointer`` plus ``thread_id`` give multi-question memory: later questions on
     the same thread see earlier messages. Budgets, turns, tokens and provenance stay per question.
     """
     if checkpointer is not None and thread_id is None:
         raise ValueError("thread_id is required when a checkpointer is given")
+    if stream_text and on_event is None:
+        raise ValueError("on_event is required when stream_text is set")
     guard = _LoopGuard(executor, max_tool_calls, on_event)
     middleware: list[AgentMiddleware] = [
         guard,  # first, so a spent tool budget is reported ahead of a spent turn budget
@@ -249,6 +285,8 @@ def run_agent(
         # A ceiling on graph steps only; the budgets above are what stop the loop.
         "recursion_limit": (max_turns + 1) * (2 * len(middleware) + 3) + 1,
     }
+    if stream_text:
+        config["callbacks"] = [_TextTap(guard, on_event)]
     if checkpointer is not None:
         config["configurable"] = {"thread_id": thread_id}
     # Never ship prompts or tool data to LangSmith, whatever LANGSMITH_* says in the environment.

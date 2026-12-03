@@ -624,6 +624,25 @@ def test_model_call_span_records_usage_and_omits_missing_usage(spans):
     assert not [k for k in missing if k.startswith("gen_ai.usage.")]  # absent, not 0/None
 
 
+def test_streamed_run_emits_one_model_call_span_per_turn(spans):
+    finished, _ = spans
+    script = [
+        _calls(("c1", "flights", {}), usage=_usage(10)),
+        _calls(("c2", "flights", {}), usage=None),
+        AIMessage(content="done", usage_metadata=_usage(16)),
+    ]
+    result = _run(
+        "q", _NamedScriptedModel(script), _FakeExecutor({"flights": _CANNED}),
+        on_event=lambda *_: None, stream_text=True,
+    )
+    model_spans = _model_spans(finished)
+    assert len(model_spans) == result.turns == 3
+    first, missing, last = (s.attrs for s in model_spans)
+    assert first["gen_ai.usage.input_tokens"] == 9
+    assert last["gen_ai.usage.output_tokens"] == 1
+    assert not [k for k in missing if k.startswith("gen_ai.usage.")]
+
+
 def _demo_run(fake_span):
     """Mirror the live demo: a request span around a real ApiToolExecutor run."""
     script = [
@@ -783,3 +802,179 @@ def test_memory_spans_equal_summed_turns(spans):
     r1 = _ask(saver, "t", "Q1", llm)
     r2 = _ask(saver, "t", "Q2", llm)
     assert len(_model_spans(finished)) == r1.turns + r2.turns == 3
+
+
+# --- opt-in text streaming (stream_text) -------------------------------------------------------
+def _stream_run(llm, executor=None, **kw):
+    events: list[tuple[str, object]] = []
+    executor = executor or _FakeExecutor({"flights": _ok()})
+    result = _run(
+        "q", llm, executor, on_event=lambda kind, payload: events.append((kind, payload)),
+        stream_text=True, **kw,
+    )
+    return result, events
+
+
+def _text_of(events, turn):
+    return "".join(p["text"] for k, p in events if k == "text" and p["turn"] == turn)
+
+
+def test_stream_text_requires_on_event():
+    with pytest.raises(ValueError, match="on_event"):
+        _run("q", ScriptedChatModel([AIMessage(content="x")]), _FakeExecutor({}), stream_text=True)
+
+
+def test_stream_text_streams_preamble_and_final_answer_by_turn():
+    script = [
+        AIMessage(
+            content="Let me look. ",
+            tool_calls=[tool_call(name="flights", args={}, id="c1")],
+        ),
+        AIMessage(content="Two flights are up."),
+    ]
+    result, events = _stream_run(ScriptedChatModel(script))
+    assert result.complete and result.turns == 2
+    assert _text_of(events, 1) == "Let me look. "
+    assert _text_of(events, 2) == result.answer == "Two flights are up."
+
+
+def test_text_is_delivered_before_the_last_model_call():
+    seen: list[int] = []
+    events: list[tuple[str, object]] = []
+    script = [
+        AIMessage(
+            content="Looking now. ",
+            tool_calls=[tool_call(name="flights", args={}, id="c1")],
+        ),
+        AIMessage(content="done"),
+    ]
+    inner = ScriptedChatModel(script)
+
+    def respond(messages):
+        seen.append(len(events))
+        return inner._generate(messages).generations[0].message
+
+    _run(
+        "q", ScriptedChatModel(respond), _FakeExecutor({"flights": _ok()}),
+        on_event=lambda kind, payload: events.append((kind, payload)), stream_text=True,
+    )
+    assert len(seen) == 2 and seen[-1] > 0
+
+
+def test_refusal_under_streaming_keeps_fixed_answer_and_streamed_fragment_is_a_draft():
+    script = [
+        _calls(("c1", "flights", {})),
+        AIMessage(content="M", response_metadata={"finish_reason": "content_filter"}),
+    ]
+    result, events = _stream_run(ScriptedChatModel(script))
+    assert result.complete is False
+    assert result.error == "model refused (content_filter)"
+    assert result.answer == "Stopped: the model declined to answer."
+    # The fragment WAS streamed; it is a draft, not the answer.
+    assert _text_of(events, 2) == "M"
+
+
+def _two_questions(stream):
+    llm = ScriptedChatModel(
+        [
+            AIMessage(
+                content="Checking. ",
+                tool_calls=[tool_call(name="flights", args={}, id="c1")],
+            ),
+            AIMessage(content="A1 text"),
+            AIMessage(content="A2 text"),
+        ]
+    )
+    saver, out = InMemorySaver(), []
+    for thread_q in ("Q1", "Q2"):
+        kw = {"on_event": lambda *_: None, "stream_text": True} if stream else {}
+        r = _ask(saver, "t", thread_q, llm, **kw)
+        out.append((r.answer, r.turns, r.provenance, r.complete))
+    return out
+
+
+def test_streamed_and_plain_runs_agree_on_one_checkpointed_thread():
+    assert _two_questions(stream=True) == _two_questions(stream=False)
+
+
+def test_tool_crash_is_contained_under_streaming():
+    def down(_request):
+        raise httpx.ConnectError("down")
+
+    crashing = ApiToolExecutor(
+        "http://test", httpx.Client(transport=httpx.MockTransport(down)), static_registry()
+    )
+    llm = ScriptedChatModel([_calls(("c1", "flights", {})), AIMessage(content="A1")])
+    result, events = _stream_run(llm, crashing)
+    assert result.complete and result.answer == "A1"
+    results = [p for k, p in events if k == "tool_result"]
+    assert len(results) == 1 and results[0].ok is False
+
+
+_TRUNCATED = '{"min_lat": 47.0, '
+
+
+def _truncated_call_script():
+    return [
+        AIMessage(
+            content="",
+            invalid_tool_calls=[
+                invalid_tool_call(name="flights_bbox", args=_TRUNCATED, id="b1", error="bad")
+            ],
+        ),
+        AIMessage(content="done"),
+    ]
+
+
+_BBOX = ToolResult("flights_bbox", "GET /flights/bbox", {}, ok=True, snapshot_id=1, data={})
+
+
+def test_truncated_tool_call_json_degrades_to_empty_args_when_not_streamed():
+    executor = _FakeExecutor({"flights_bbox": _BBOX})
+    _run("q", ScriptedChatModel(_truncated_call_script()), executor)
+    assert executor.calls == [("flights_bbox", {})]
+
+
+def test_truncated_tool_call_json_keeps_the_partial_dict_when_streamed():
+    # Documented behaviour: LangChain merges streamed tool-call chunks with a partial-JSON parser,
+    # so a truncated payload arrives as the parsed prefix, not as an invalid call degraded to {}.
+    executor = _FakeExecutor({"flights_bbox": _BBOX})
+    _stream_run(ScriptedChatModel(_truncated_call_script()), executor)
+    assert executor.calls == [("flights_bbox", {"min_lat": 47.0})]
+
+
+class _NoStreamModel(ScriptedChatModel):
+    def _stream(self, *args, **kwargs):
+        raise AssertionError("streaming path used without stream_text")
+
+
+def test_default_run_never_uses_the_streaming_path():
+    llm = _NoStreamModel([_calls(("c1", "flights", {})), AIMessage(content="done")])
+    result = _run("q", llm, _FakeExecutor({"flights": _ok()}), on_event=lambda *_: None)
+    assert result.complete and result.answer == "done"
+
+
+@pytest.mark.parametrize(
+    ("stop_on", "executions"), [("text", 0), ("tool_call", 0), ("tool_result", 2)]
+)
+def test_raised_on_event_stops_the_streamed_run(stop_on, executions):
+    # A disconnect stops the run at the next event; calls already issued in one reply may still run.
+    class _Gone(BaseException):
+        pass
+
+    def on_event(kind, payload):
+        if kind == stop_on:
+            raise _Gone
+
+    llm = ScriptedChatModel([
+        AIMessage(
+            content="Look. ",
+            tool_calls=[tool_call(name="flights", args={}, id=i) for i in ("c1", "c2")],
+        ),
+        AIMessage(content="done"),
+    ])
+    executor = _FakeExecutor({"flights": _ok()})
+    with pytest.raises(_Gone):
+        _run("q", llm, executor, on_event=on_event, stream_text=True)
+    assert len(executor.calls) == executions
+    assert len(llm.calls) == 1

@@ -341,6 +341,16 @@ def test_a5_is_gated_on_the_run_addenda_list():
     assert on["summary"]["trajectory_correct"]["passed"] == 1
 
 
+def test_pass_hat_k_ignores_cases_with_fewer_than_k_attempts():
+    good = _attempt("108", [("GET /meta", 2)], **_calls("meta"))
+    base = {"ground_truth": TRUTH, "cases": [{"name": "total_count", "attempts": [good]}]}
+    partial = scoring.score_report({**base, "run": {"k": 3}})["summary"]["pass_hat_k"]
+    assert (partial["passed"], partial["n"]) == (0, 1)
+    full = {**base, "cases": [{"name": "total_count", "attempts": [good] * 3}], "run": {"k": 3}}
+    assert scoring.score_report(full)["summary"]["pass_hat_k"]["passed"] == 1
+    assert scoring.score_report(base)["summary"]["pass_hat_k"]["passed"] == 1  # k unknown
+
+
 def test_trajectory_spec_matches_the_case_endpoints():
     task_cases = {c["name"]: c for c in scoring.CASES if c["kind"] in scoring.TASK_KINDS}
     assert set(scoring.TRAJECTORY_SPEC) == set(task_cases)

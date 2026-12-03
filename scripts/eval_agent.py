@@ -262,7 +262,7 @@ def run_eval(settings, client, llm, *, truth: dict, k: int, pause_s: float = 0.0
     report = {
         "ground_truth": truth,
         "cases": cases,
-        "run": {"preregistration_addenda": [a["id"] for a in scoring.ADDENDA]},
+        "run": {"preregistration_addenda": [a["id"] for a in scoring.ADDENDA], "k": k},
     }
     return {
         "status": status,

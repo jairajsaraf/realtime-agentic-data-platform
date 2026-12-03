@@ -385,7 +385,8 @@ ADDENDA: list[dict[str, Any]] = [
         ],
         "reporting": (
             f"pass^k is now over {AMENDED_K} attempts per case and is reported with the "
-            "per-attempt rates. Run 5 is written to results/agent_eval_run5.json. If it aborts "
+            "per-attempt rates; a case with fewer than k recorded attempts (an aborted run) "
+            "never counts as a pass^k success. Run 5 is written to results/agent_eval_run5.json. If it aborts "
             "or is unusable that is reported, and no run 6 is made without a further dated "
             "addendum."
         ),
@@ -603,8 +604,12 @@ def _nearest_rank(values: list[float], pct: float) -> float | None:
     return ordered[max(0, math.ceil(pct / 100 * len(ordered)) - 1)]
 
 
-def summarize(case_results: list[dict], *, a5: bool = False) -> dict:
-    """Aggregate metrics from scored cases: [{case, attempts:[{..., score}]}]."""
+def summarize(case_results: list[dict], *, a5: bool = False, k: int | None = None) -> dict:
+    """Aggregate metrics from scored cases: [{case, attempts:[{..., score}]}].
+
+    With ``k`` known, pass^k counts only cases that recorded all k attempts, so an aborted run
+    cannot count a partial sample as a pass.
+    """
     attempts = [(c["case"], a) for c in case_results for a in c["attempts"]]
     task_attempts = [(c, a) for c, a in attempts if c["kind"] in TASK_KINDS]
     decoy_attempts = [(c, a) for c, a in attempts if c["kind"] in DECOY_KINDS]
@@ -623,7 +628,9 @@ def summarize(case_results: list[dict], *, a5: bool = False) -> dict:
     cases_all_passed = sum(
         1
         for c in case_results
-        if c["attempts"] and all(a["score"]["passed"] for a in c["attempts"])
+        if c["attempts"]
+        and (k is None or len(c["attempts"]) == k)
+        and all(a["score"]["passed"] for a in c["attempts"])
     )
     summary = {
         "overall": _rate(passed(attempts), len(attempts)),
@@ -666,6 +673,8 @@ def score_report(report: dict) -> dict:
     by_name = {case["name"]: case for case in CASES}
     truth = report["ground_truth"]
     a5 = a5_in_force(report)
+    run = report.get("run")
+    k = run.get("k") if isinstance(run, dict) else None
     scored = []
     for entry in report["cases"]:
         case = by_name[entry["name"]]
@@ -678,5 +687,5 @@ def score_report(report: dict) -> dict:
         "per_case": {
             item["case"]["name"]: [a["score"] for a in item["attempts"]] for item in scored
         },
-        "summary": summarize(scored, a5=a5),
+        "summary": summarize(scored, a5=a5, k=k if isinstance(k, int) else None),
     }

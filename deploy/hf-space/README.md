@@ -21,6 +21,9 @@ application exposes `GET /demo/status`, `GET /demo/map`, and `POST /demo/ask` fo
 the separate frontend. All three require `Authorization: Bearer <token>` matching
 `RTDP_DEMO_SERVICE_TOKEN`; missing configuration disables access. Store the token
 only in server environments, never in browser configuration.
+`POST /demo/ask/stream` (same auth and limits) streams the run as Server-Sent Events:
+tool calls, tool results and draft answer text as they happen, then one `done` with the
+same body as `/demo/ask`, or `error`. `/demo/ask` stays as the fallback.
 Status checks read-API `/health`; an unavailable read API returns HTTP 503.
 Model configuration is reported separately and does not determine data readiness.
 

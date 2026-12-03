@@ -1,4 +1,4 @@
-import { proxy, problem, boundedText } from "../../../lib/proxy";
+import { proxy, proxyStream, problem, boundedText } from "../../../lib/proxy";
 export const maxDuration = 300;
 export async function POST(request: Request) {
     const origin = request.headers.get("origin");
@@ -17,7 +17,8 @@ export async function POST(request: Request) {
         const value = JSON.parse(raw);
         if (typeof value.question !== "string" || !value.question.trim() || value.question.trim().length > 2000)
             return problem(400, "Enter a question of at most 2,000 characters.");
-        return proxy("ask", { question: value.question.trim() });
+        const body = { question: value.question.trim() };
+        return (request.headers.get("accept") ?? "").includes("text/event-stream") ? proxyStream(body) : proxy("ask", body);
     }
     catch (error) {
         if (error instanceof Error && error.message === "body_limit") return problem(413, "Question is too large.");

@@ -12,6 +12,7 @@ import pytest
 pytest.importorskip("langchain", reason="requires the optional [agent] extra")
 
 from langchain_core.messages import AIMessage, HumanMessage  # noqa: E402
+from langchain_core.messages.tool import invalid_tool_call, tool_call  # noqa: E402
 from langchain_openai import ChatOpenAI  # noqa: E402
 
 from rtdp.agent.llm import ProviderExtrasChatOpenAI, ScriptedChatModel  # noqa: E402
@@ -40,6 +41,33 @@ def test_scripted_model_callable_form_and_noop_bind_tools():
     fake = ScriptedChatModel(lambda messages: AIMessage(content=f"n={len(messages)}"))
     assert fake.bind_tools([{"type": "function"}]) is fake
     assert fake.invoke([HumanMessage("hi")]).content == "n=1"
+
+
+def test_scripted_model_streams_what_it_would_return():
+    usage = {"input_tokens": 3, "output_tokens": 2, "total_tokens": 5}
+    message = AIMessage(
+        content="two words here",
+        tool_calls=[tool_call(name="flights", args={"icao24": "a"}, id="c1")],
+        invalid_tool_calls=[invalid_tool_call(name="x", args="not json", id="c2", error="bad")],
+        usage_metadata=usage,
+        response_metadata={"finish_reason": "tool_calls"},
+    )
+    chunks = list(ScriptedChatModel([message]).stream("q"))
+    assert [c.content for c in chunks] == ["two ", "words ", "here", ""]
+    merged = chunks[0]
+    for chunk in chunks[1:]:
+        merged += chunk
+    assert merged.content == "two words here"
+    assert [(c["name"], c["args"]) for c in merged.tool_calls] == [("flights", {"icao24": "a"})]
+    assert [c["id"] for c in merged.invalid_tool_calls] == ["c2"]
+    assert merged.usage_metadata["total_tokens"] == 5
+    assert merged.response_metadata["finish_reason"] == "tool_calls"
+
+
+def test_scripted_model_streams_a_tool_only_turn():
+    message = AIMessage(content="", tool_calls=[tool_call(name="flights", args={}, id="c1")])
+    chunks = list(ScriptedChatModel([message]).stream("q"))
+    assert len(chunks) == 1 and chunks[0].tool_call_chunks[0]["name"] == "flights"
 
 
 # ------------------------------------------------------------------ build_llm_client

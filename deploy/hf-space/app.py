@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import asyncio
+import contextvars
 import gc
 import hmac
 import importlib.util
+import json
 import logging
 import math
 import re
@@ -362,6 +365,14 @@ def browser_value(value):
     return value
 
 
+STREAM_KEEPALIVE_SECONDS = 15
+
+
+class _ClientGone(BaseException):
+    """Raised inside the run when the stream consumer disconnected; BaseException so the
+    agent run's ``except Exception`` handlers never classify it as a provider failure."""
+
+
 class Question(BaseModel):
     question: str = Field(min_length=1, max_length=2000)
 
@@ -388,7 +399,12 @@ def is_model_timeout(error: Exception) -> bool:
 
 
 def create_demo_app(backend: Backend, *, answer=None, clock=time.monotonic) -> FastAPI:
-    """Authenticated demo transport; core read-API routes are unchanged."""
+    """Authenticated demo transport; core read-API routes are unchanged.
+
+    ``POST /demo/ask/stream`` streams the same run as Server-Sent Events (tool and text events,
+    then one ``done`` or ``error``). It is demo transport only: no Stage 2A route, session id or
+    memory. ``POST /demo/ask`` remains the non-streaming fallback.
+    """
     from rtdp.telemetry import instrument_fastapi, span
 
     app = FastAPI()
@@ -584,8 +600,8 @@ def create_demo_app(backend: Backend, *, answer=None, clock=time.monotonic) -> F
         finally:
             cache_lock.release()
 
-    @app.post("/demo/ask")
-    def ask(request: Request, body: Question):
+    def start_run(request, body):
+        """Shared pre-run checks. On success the admission lock is HELD; the caller releases it."""
         authorize(request)
         if not body.question.strip():
             fail(422, "invalid_question", "Enter a question.")
@@ -593,7 +609,6 @@ def create_demo_app(backend: Backend, *, answer=None, clock=time.monotonic) -> F
             fail(503, "unconfigured", "Agent model is not configured.")
         if not admission.acquire(blocking=False):
             fail(429, "busy", "The agent is busy. Try again shortly.")
-        events = []
         try:
             if clock() - last_started[0] < 10:
                 fail(429, "cooldown", "Wait before asking another question.")
@@ -609,7 +624,7 @@ def create_demo_app(backend: Backend, *, answer=None, clock=time.monotonic) -> F
                 if "agent_max_turns" in backend.settings.model_fields_set
                 else 4
             )
-            settings = backend.settings.model_copy(
+            return backend.settings.model_copy(
                 update={
                     "agent_max_turns": max(1, min(turns, 10)),
                     "agent_max_tool_calls": 8,
@@ -617,65 +632,154 @@ def create_demo_app(backend: Backend, *, answer=None, clock=time.monotonic) -> F
                     "agent_max_rows": 100,
                 }
             )
-            failure = None
-            with span("rtdp.demo.agent_request") as trace:
-                try:
-                    execute = answer
-                    if execute is None:
-                        from rtdp.agent.runtime import answer_question
+        except BaseException:
+            admission.release()
+            raise
 
-                        execute = answer_question
-                    result = execute(
-                        settings,
-                        body.question.strip(),
-                        client=backend,
-                        on_event=lambda event, data: events.append(
-                            {"event": event, "data": browser_value(data)}
-                        ),
-                    )
-                    trace.set_attribute("complete", result.complete)
-                    output = browser_value(result)
-                    output["tool_events"] = events
+    def run_question(settings, question, on_event=None, stream_text=False):
+        """Run one question. Returns ``(output, None)`` or ``(None, (status, code, message))``.
 
-                    userinfo = re.compile(r"(?<=://)[^/\s@]+@")
-                    read_api = urlsplit(userinfo.sub("", backend.settings.agent_api_base_url))
-                    read_api_origin = f"{read_api.scheme}://{read_api.netloc}"
+        ``on_event`` receives sanitized events; ``_ClientGone`` raised by it propagates.
+        """
+        events = []
+        userinfo = re.compile(r"(?<=://)[^/\s@]+@")
+        read_api = urlsplit(userinfo.sub("", backend.settings.agent_api_base_url))
+        read_api_origin = f"{read_api.scheme}://{read_api.netloc}"
 
-                    def sanitize(value):
-                        if isinstance(value, dict):
-                            return {key: sanitize(item) for key, item in value.items()}
-                        if isinstance(value, list):
-                            return [sanitize(item) for item in value]
-                        if isinstance(value, str):
-                            return userinfo.sub("", value).replace(read_api_origin, "[read API]")
-                        return value
+        def sanitize(value):
+            if isinstance(value, dict):
+                return {key: sanitize(item) for key, item in value.items()}
+            if isinstance(value, list):
+                return [sanitize(item) for item in value]
+            if isinstance(value, str):
+                return userinfo.sub("", value).replace(read_api_origin, "[read API]")
+            return value
 
-                    return sanitize(output)
-                except Exception as exc:
-                    logging.getLogger(__name__).error("demo agent failure: %s", type(exc).__name__)
-                    timeout = is_model_timeout(exc)
-                    internal = isinstance(exc, (ImportError, TypeError, AttributeError))
-                    trace.set_attribute(
-                        "error_category",
-                        "timeout"
-                        if timeout
-                        else "internal_error"
-                        if internal
-                        else "provider_error",
-                    )
-                    failure = (
-                        504 if timeout else 502,
-                        "timeout"
-                        if timeout
-                        else "internal_error"
-                        if internal
-                        else "provider_error",
-                        "The model request timed out." if timeout else "The model request failed.",
-                    )
-            if failure is not None:
-                fail(*failure)
+        def collect(event, data):
+            data = browser_value(data)
+            if event != "text":
+                events.append({"event": event, "data": data})
+            if on_event is not None:
+                on_event(event, sanitize(data))
+
+        extra = {"stream_text": True} if stream_text else {}
+        with span("rtdp.demo.agent_request") as trace:
+            try:
+                execute = answer
+                if execute is None:
+                    from rtdp.agent.runtime import answer_question
+
+                    execute = answer_question
+                result = execute(settings, question, client=backend, on_event=collect, **extra)
+                trace.set_attribute("complete", result.complete)
+                output = browser_value(result)
+                output["tool_events"] = events
+                return sanitize(output), None
+            except Exception as exc:
+                logging.getLogger(__name__).error("demo agent failure: %s", type(exc).__name__)
+                timeout = is_model_timeout(exc)
+                internal = isinstance(exc, (ImportError, TypeError, AttributeError))
+                code = "timeout" if timeout else "internal_error" if internal else "provider_error"
+                trace.set_attribute("error_category", code)
+                message = "The model request timed out." if timeout else "The model request failed."
+                return None, (504 if timeout else 502, code, message)
+
+    @app.post("/demo/ask")
+    def ask(request: Request, body: Question):
+        settings = start_run(request, body)
+        try:
+            output, failure = run_question(settings, body.question.strip())
         finally:
             admission.release()
+        if failure is not None:
+            fail(*failure)
+        return output
+
+    try:  # fastapi.sse needs FastAPI >= 0.135; older installs keep /demo/ask and skip streaming
+        from fastapi.sse import KEEPALIVE_COMMENT, EventSourceResponse, format_sse_event
+    except ImportError:
+        logging.getLogger(__name__).warning("fastapi.sse unavailable: /demo/ask/stream disabled")
+        return app
+
+    @app.post("/demo/ask/stream")
+    async def ask_stream(request: Request, body: Question):
+        settings = start_run(request, body)
+        loop = asyncio.get_running_loop()
+        queue = asyncio.Queue()
+        stop = threading.Event()
+
+        def send(frame):
+            if stop.is_set():
+                raise _ClientGone
+            try:
+                loop.call_soon_threadsafe(queue.put_nowait, frame)
+            except RuntimeError:  # event loop closed
+                raise _ClientGone from None
+
+        def worker():
+            # Owns the admission lock from here on.
+            try:
+                output, failure = run_question(
+                    settings,
+                    body.question.strip(),
+                    on_event=lambda k, d: send((k, d)),
+                    stream_text=True,
+                )
+                if failure is None:
+                    send(("done", output))
+                else:
+                    send(("error", {"detail": {"code": failure[1], "message": failure[2]}}))
+            except _ClientGone:
+                pass
+            except Exception as exc:
+                logging.getLogger(__name__).error("demo stream failure: %s", type(exc).__name__)
+                try:
+                    send(
+                        (
+                            "error",
+                            {
+                                "detail": {
+                                    "code": "internal_error",
+                                    "message": "The model request failed.",
+                                }
+                            },
+                        )
+                    )
+                except _ClientGone:
+                    pass
+            finally:
+                try:
+                    send(None)
+                except _ClientGone:
+                    pass
+                admission.release()
+
+        try:
+            threading.Thread(
+                target=contextvars.copy_context().run, args=(worker,), daemon=True
+            ).start()
+        except BaseException:
+            admission.release()
+            raise
+
+        async def frames():
+            try:
+                while True:
+                    try:
+                        item = await asyncio.wait_for(queue.get(), STREAM_KEEPALIVE_SECONDS)
+                    except TimeoutError:
+                        yield KEEPALIVE_COMMENT
+                        continue
+                    if item is None:
+                        return
+                    kind, data = item
+                    yield format_sse_event(data_str=json.dumps(data), event=kind)
+            finally:
+                stop.set()
+
+        return EventSourceResponse(
+            frames(), headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
+        )
 
     return app
 

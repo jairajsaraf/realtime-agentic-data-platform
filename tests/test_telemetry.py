@@ -729,3 +729,36 @@ def test_model_call_path_imports_no_opentelemetry_in_a_fresh_interpreter():
     )
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
     assert out.stdout.strip() == "[]"
+
+
+@otel_required
+def test_streamed_agent_run_emits_one_model_call_span_per_turn(monkeypatch):
+    pytest.importorskip("langchain", reason="requires the optional [agent] extra")
+    from langchain_core.messages import AIMessage
+    from langchain_core.messages.tool import tool_call
+
+    from rtdp.agent.llm import ScriptedChatModel
+    from rtdp.agent.loop import run_agent
+    from rtdp.agent.tools import ToolResult
+
+    class _Executor:
+        def execute(self, name, arguments):
+            return ToolResult(name, "GET /flights", {}, ok=True, snapshot_id=1, data={})
+
+    provider, exporter = _provider_and_exporter()
+    _install_test_tracer(monkeypatch, provider)
+    llm = ScriptedChatModel(
+        [
+            AIMessage(
+                content="Looking. ",
+                tool_calls=[tool_call(name="flights", args={}, id="c1")],
+            ),
+            AIMessage(content="done"),
+        ]
+    )
+    result = run_agent(
+        "q", llm=llm, executor=_Executor(), tools=static_registry().definitions(),
+        on_event=lambda *_: None, stream_text=True,
+    )
+    model_spans = [sp for sp in exporter.get_finished_spans() if sp.name.startswith("chat")]
+    assert len(model_spans) == result.turns == 2

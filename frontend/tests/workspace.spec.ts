@@ -90,3 +90,55 @@ test("choosing an aircraft in explore mode pans the map to it", async ({ page })
     await page.getByLabel("Select aircraft").selectOption("f00009");
     await expect.poll(inView).toBe(true);
 });
+
+const sse = (kind: string, data: unknown, eol = "\n") => `event: ${kind}${eol}data: ${JSON.stringify(data)}${eol}${eol}`;
+const doneBody = { answer: "<b>3 aircraft</b>", complete: true, error: null, turns: 2, tokens: null, provenance: [{ endpoint: "GET /flights", snapshot_id: "6939771386946905263" }], tool_events: [{ event: "tool_result", data: { snapshot_id: "6939771386946905263" } }] };
+const streamed = (page: import("@playwright/test").Page, body: string, seen?: (accept: string) => void) => page.route("**/api/ask", route => { seen?.(route.request().headers()["accept"] ?? ""); return route.fulfill({ status: 200, contentType: "text/event-stream", body }); });
+
+test("streamed answer shows only done.answer, escaped, and asks for an event stream", async ({ page }) => {
+    let accept = "";
+    const pretty = JSON.stringify(doneBody, null, 1).split("\n").map(l => `data: ${l}`).join("\r\n");
+    await streamed(page, ": ping\n\n" + sse("tool_call", { name: "get_flights", args: {}, id: "c1" }, "\r\n") + sse("tool_result", { snapshot_id: "6939771386946905263" }) + sse("text", { turn: 1, text: "Let me look." }) + sse("text", { turn: 2, text: "final draft" }) + `event: done\r\n${pretty}\r\n\r\n`, a => { accept = a; });
+    await page.goto("/");
+    await page.getByRole("button", { name: "Ask agent" }).click();
+    await expect(page.getByText("<b>3 aircraft</b>", { exact: true })).toBeVisible();
+    await expect(page.getByText("Agent answer")).toBeVisible();
+    await expect(page.getByText("Let me look.")).toHaveCount(0);
+    await expect(page.getByText("final draft")).toHaveCount(0);
+    await page.getByText("Inspect executed tools and evidence").click();
+    await expect(page.getByText('"snapshot_id": "6939771386946905263"', { exact: false })).toBeVisible();
+    expect(await page.evaluate(() => document.querySelectorAll(".answer-copy b").length)).toBe(0);
+    expect(accept).toContain("text/event-stream");
+});
+
+test("a refused stream never shows streamed text as the answer", async ({ page }) => {
+    await streamed(page, sse("text", { turn: 1, text: "fragment" }) + sse("done", { ...doneBody, complete: false, answer: "Stopped: the model declined to answer.", tool_events: [] }));
+    await page.goto("/");
+    await page.getByRole("button", { name: "Ask agent" }).click();
+    await expect(page.getByText("Incomplete answer")).toBeVisible();
+    await expect(page.getByText("Stopped: the model declined to answer.")).toBeVisible();
+    await expect(page.getByText("fragment")).toHaveCount(0);
+});
+
+test("a stream error event shows its message", async ({ page }) => {
+    await streamed(page, sse("text", { turn: 1, text: "partial" }) + sse("error", { detail: { code: "provider_error", message: "Provider failed." } }));
+    await page.goto("/");
+    await page.getByRole("button", { name: "Ask agent" }).click();
+    await expect(page.locator('.error[role="alert"]')).toContainText("Provider failed.");
+    await expect(page.getByText("partial")).toHaveCount(0);
+});
+
+test("a stream without a terminal event reports the closed connection", async ({ page }) => {
+    await streamed(page, ": ping\n\n" + sse("text", { turn: 1, text: "partial" }));
+    await page.goto("/");
+    await page.getByRole("button", { name: "Ask agent" }).click();
+    await expect(page.locator('.error[role="alert"]')).toContainText("The connection closed before the answer arrived.");
+    await expect(page.getByText("partial")).toHaveCount(0);
+});
+
+test("streaming proxy returns the same unconfigured problem as the JSON proxy", async ({ request }) => {
+    test.skip(!!process.env.PLAYWRIGHT_BASE_URL, "needs the dev server's empty backend env");
+    const response = await request.post("/api/ask", { headers: { Origin: test.info().project.use.baseURL as string, Accept: "text/event-stream" }, data: { question: "hello" } });
+    expect(response.status()).toBe(503);
+    expect((await response.json()).detail.message).toBe("The backend is starting or unavailable.");
+});

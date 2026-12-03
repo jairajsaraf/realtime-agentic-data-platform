@@ -86,9 +86,12 @@ def _api_client(api: dict, calls: list) -> httpx.Client:
     return httpx.Client(transport=httpx.MockTransport(handler))
 
 
-def run_case(case: dict) -> dict:
+def run_case(case: dict, stream: bool = False, events: list | None = None) -> dict:
     """Run one fixture through the real loop + executor and return the observable outcome."""
     calls: list = []
+    stream_kw = {}
+    if stream:
+        stream_kw = {"on_event": lambda k, d: events.append((k, d)), "stream_text": True}
     registry = static_registry()
     with _api_client(case["api"], calls) as client:
         executor = ApiToolExecutor(_API_BASE, client, registry, max_rows=1000)
@@ -99,6 +102,7 @@ def run_case(case: dict) -> dict:
             tools=registry.definitions(),
             max_turns=case["max_turns"],
             max_tool_calls=case["max_tool_calls"],
+            **stream_kw,
         )
     return {
         "answer": result.answer,
@@ -121,3 +125,25 @@ def test_golden_fixture_set_is_present():
 def test_golden_transcript(fixture: Path):
     case = json.loads(fixture.read_text(encoding="utf-8"))
     assert run_case(case) == case["expected"]
+
+
+@pytest.mark.parametrize("fixture", FIXTURES, ids=lambda p: p.stem)
+def test_golden_transcript_streamed(fixture: Path):
+    case = json.loads(fixture.read_text(encoding="utf-8"))
+    expected = case["expected"]
+    events: list = []
+    assert run_case(case, stream=True, events=events) == expected  # also covers budget stops
+    kinds = [k for k, _ in events]
+    pending = 0
+    for kind in kinds:
+        if kind == "tool_call":
+            pending += 1
+        elif kind == "tool_result":
+            pending -= 1
+            assert pending >= 0, "tool_result before its tool_call"
+    assert pending == 0 and kinds.count("tool_call") == kinds.count("tool_result")
+    if expected["complete"]:
+        final = "".join(
+            d["text"] for k, d in events if k == "text" and d["turn"] == expected["turns"]
+        )
+        assert final == expected["answer"]

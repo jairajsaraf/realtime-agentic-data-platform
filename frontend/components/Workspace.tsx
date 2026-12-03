@@ -36,6 +36,8 @@ async function reply<T>(response: Response): Promise<T> {
 }
 const suggestions = ["How many distinct aircraft are represented in the data?", "What observations are available for DEMO03?", "Are there data-quality issues? Propose fixes without applying them."];
 const pipeline = [["Iceberg lakehouse", "Catalog-backed bronze table"], ["Read API", "Read-only FastAPI over the table"], ["Micro-batch ingestion", "Near-real-time appends, not streaming"], ["Agent", "Calls the read API as its tools"], ["Operations", "Docker image, OpenTelemetry spans"]];
+const SESSION_KEY = "rtdp-demo-session";
+const store = (id?: string | null) => { try { if (id) sessionStorage.setItem(SESSION_KEY, id); else if (id === null) sessionStorage.removeItem(SESSION_KEY); return sessionStorage.getItem(SESSION_KEY); } catch { return null; } };
 const utc = (seconds: number | null) => seconds === null ? "Unknown" : new Date(seconds * 1000).toISOString().slice(11, 19);
 const utcIso = (iso: string) => { const d = new Date(iso); return Number.isNaN(d.getTime()) ? iso : d.toISOString().slice(11, 16); };
 const deg = (v: number | null | undefined, digits = 3) => typeof v === "number" && Number.isFinite(v) ? v.toFixed(digits) : "—";
@@ -45,7 +47,7 @@ export default function Workspace({ embedUrl, publicUrl }: {
     embedUrl: string | null;
     publicUrl: string | null;
 }) {
-    const [exploring, setExploring] = useState(false), [question, setQuestion] = useState(suggestions[0]), [status, setStatus] = useState<Status | null>(null), [connection, setConnection] = useState("Connecting to the demo backend…"), [frame, setFrame] = useState<MapFrame | null>(null), [mapError, setMapError] = useState(""), [tileError, setTileError] = useState(false), [selected, setSelected] = useState<string | null>(null), [answer, setAnswer] = useState<Answer | null>(null), [running, setRunning] = useState(false), [error, setError] = useState(""), [showObservability, setShowObservability] = useState(false), [embedDelayed, setEmbedDelayed] = useState(false), [clock, setClock] = useState(Date.now()), [statusRetry, setStatusRetry] = useState(0), [asked, setAsked] = useState(""), [draft, setDraft] = useState({ turn: -1, text: "" }), [live, setLive] = useState<{ kind: string; data: unknown }[]>([]);
+    const [exploring, setExploring] = useState(false), [question, setQuestion] = useState(suggestions[0]), [status, setStatus] = useState<Status | null>(null), [connection, setConnection] = useState("Connecting to the demo backend…"), [frame, setFrame] = useState<MapFrame | null>(null), [mapError, setMapError] = useState(""), [tileError, setTileError] = useState(false), [selected, setSelected] = useState<string | null>(null), [answer, setAnswer] = useState<Answer | null>(null), [running, setRunning] = useState(false), [error, setError] = useState(""), [showObservability, setShowObservability] = useState(false), [embedDelayed, setEmbedDelayed] = useState(false), [clock, setClock] = useState(Date.now()), [statusRetry, setStatusRetry] = useState(0), [asked, setAsked] = useState(""), [draft, setDraft] = useState({ turn: -1, text: "" }), [live, setLive] = useState<{ kind: string; data: unknown }[]>([]), [hasSession, setHasSession] = useState(false);
     const exploreButton = useRef<HTMLButtonElement>(null), mapTitle = useRef<HTMLHeadingElement>(null), workspace = useRef<HTMLElement>(null), mapRegion = useRef<HTMLDivElement>(null);
     const failTiles = useCallback(() => setTileError(true), []), select = useCallback((id: string) => setSelected(id), []);
     const data = useMemo(() => frame ? deriveAircraft(frame, clock, selected) : { aircraft: [], markerLimited: false, observedAircraft: 0 }, [frame, clock, selected]);
@@ -105,11 +107,14 @@ export default function Workspace({ embedUrl, publicUrl }: {
         setEmbedDelayed(false);
         return;
     } const timer = setTimeout(() => setEmbedDelayed(true), 10000); return () => clearTimeout(timer); }, [showObservability]);
+    useEffect(() => setHasSession(!!store()), []);
+    function newConversation() { store(null); setHasSession(false); setAsked(""); setAnswer(null); setError(""); }
     function toggleMap() { setExploring(v => !v); if (exploring)
         exploreButton.current?.focus(); }
     async function ask(e: React.FormEvent) { e.preventDefault(); if (running)
         return; setAsked(question); setRunning(true); setError(""); setAnswer(null); setDraft({ turn: -1, text: "" }); setLive([]); let reader: ReadableStreamDefaultReader<Uint8Array> | undefined; try {
-        const response = await fetch("/api/ask", { method: "POST", headers: { "Content-Type": "application/json", Accept: "text/event-stream" }, body: JSON.stringify({ question }), signal: AbortSignal.timeout(245000) });
+        const response = await fetch("/api/ask", { method: "POST", headers: { "Content-Type": "application/json", Accept: "text/event-stream", "X-Demo-Session": store() ?? "new" }, body: JSON.stringify({ question }), signal: AbortSignal.timeout(245000) });
+        const sid = response.headers.get("x-demo-session"); if (response.status === 409) store(null); else if (sid) store(sid); setHasSession(!!store());
         if (!(response.headers.get("content-type") ?? "").startsWith("text/event-stream") || !response.body) { setAnswer(await reply<Answer>(response)); return; }
         reader = response.body.getReader(); const decoder = new TextDecoder(); let finished = false;
         const handle = (kind: string, raw: string) => {
@@ -155,6 +160,7 @@ export default function Workspace({ embedUrl, publicUrl }: {
      <p id="connection" className={`connection ${status?.model_configured ? "ok" : "wait"}`} role="status">{running ? "The agent is working. Tool calls and draft text appear as they happen." : connection}</p>
      <button className="button primary" disabled={running || !status?.model_configured}>{running ? "Agent running…" : "Ask agent"}</button>
     </div>
+    {hasSession && !running && <p className="fine-print">Follow-up questions remember this conversation in this tab. <button type="button" className="button" onClick={newConversation}>New conversation</button></p>}
     {!status?.model_configured && <button type="button" className="button retry" onClick={() => setStatusRetry(v => v + 1)}>Retry connection</button>}
    </form>
    {asked && <p className="asked"><span className="speaker">You asked</span>{asked}</p>}

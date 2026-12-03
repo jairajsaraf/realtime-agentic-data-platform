@@ -76,6 +76,7 @@ def answer_question(
     stream_text: bool = False,
     checkpointer=None,
     thread_id: str | None = None,
+    history_questions: int | None = None,
 ) -> AgentResult:
     """Answer one question end-to-end. Injectable ``llm``/``client`` keep this offline-testable."""
     own_client = client is None
@@ -102,6 +103,7 @@ def answer_question(
             stream_text=stream_text,
             checkpointer=checkpointer,
             thread_id=thread_id,
+            history_questions=history_questions,
         )
     finally:
         if own_client:

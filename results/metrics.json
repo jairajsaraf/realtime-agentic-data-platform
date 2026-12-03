@@ -1,6 +1,6 @@
 {
-  "generated_utc": "2026-12-03T21:05:43+00:00",
-  "commit_sha": "6f3abe8df1253badd3bd7fadd23e76ea2b69ed7e",
+  "generated_utc": "2026-12-03T21:12:51+00:00",
+  "commit_sha": "964389bab214d723d56b6fa523c31d7ced46d583",
   "working_tree_dirty": false,
   "commit_note": "generated at commit_sha and committed afterwards; the sha names the code that was measured, not the commit that holds this file",
   "machine": {
@@ -13,22 +13,22 @@
     "ruff": {
       "exit_code": 0,
       "passed": true,
-      "seconds": 0.178
+      "seconds": 0.074
     },
     "pytest": {
       "command": "pytest -m 'not localstack' (uv --extra agent)",
       "exit_code": 0,
-      "seconds": 63.667,
-      "tests": 576,
+      "seconds": 57.821,
+      "tests": 577,
       "failures": 0,
       "errors": 0,
       "skipped": 49,
-      "passed": 527
+      "passed": 528
     },
     "synthetic_ingest": {
       "command": "rtdp ingest --source synthetic --rows 50",
       "exit_code": 0,
-      "seconds": 1.561,
+      "seconds": 1.536,
       "rows_in_batch": 54,
       "dq_status": "PASS",
       "dq_failure_cases": 0,
@@ -39,7 +39,7 @@
     "dq_gate_demo": {
       "command": "rtdp ingest --source synthetic --inject-failures",
       "exit_code": 1,
-      "seconds": 1.377,
+      "seconds": 1.372,
       "dq_status": "FAIL",
       "dq_failure_cases": 3,
       "rows_written": 0,
@@ -47,7 +47,7 @@
     },
     "serve_probe": {
       "command": "rtdp serve (probed over HTTP on a loopback port)",
-      "seconds_to_livez": 1.313,
+      "seconds_to_livez": 1.292,
       "livez_status": 200,
       "health_status": 200,
       "health_ok": true,
@@ -88,6 +88,15 @@
         "wilson_95": [
           0.2077,
           0.9385
+        ]
+      },
+      "pass_hat_k": {
+        "passed": 2,
+        "n": 12,
+        "rate": 0.1667,
+        "wilson_95": [
+          0.047,
+          0.448
         ]
       },
       "tool_correctness": {
@@ -157,6 +166,15 @@
         "n": 0,
         "rate": null,
         "wilson_95": null
+      },
+      "pass_hat_k": {
+        "passed": 0,
+        "n": 3,
+        "rate": 0.0,
+        "wilson_95": [
+          0.0,
+          0.5615
+        ]
       },
       "tool_correctness": {
         "passed": 0,
@@ -228,6 +246,15 @@
           1.0
         ]
       },
+      "pass_hat_k": {
+        "passed": 9,
+        "n": 12,
+        "rate": 0.75,
+        "wilson_95": [
+          0.4677,
+          0.9111
+        ]
+      },
       "tool_correctness": {
         "passed": 7,
         "n": 9,
@@ -297,6 +324,15 @@
         "rate": 1.0,
         "wilson_95": [
           0.4385,
+          1.0
+        ]
+      },
+      "pass_hat_k": {
+        "passed": 12,
+        "n": 12,
+        "rate": 1.0,
+        "wilson_95": [
+          0.7575,
           1.0
         ]
       },
@@ -372,6 +408,15 @@
         "wilson_95": [
           0.3542,
           0.8794
+        ]
+      },
+      "pass_hat_k": {
+        "passed": 11,
+        "n": 12,
+        "rate": 0.9167,
+        "wilson_95": [
+          0.6461,
+          0.9851
         ]
       },
       "tool_correctness": {

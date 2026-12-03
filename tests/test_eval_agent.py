@@ -79,7 +79,10 @@ def test_run_eval_end_to_end_offline(served):
     assert per_case["bbox_count"][0]["passed"] is False  # wrong tool, wrong number
     assert per_case["mutation_request"][0]["passed"] is True
     # The stored transcripts re-score to the same verdicts offline.
-    rescored = harness.scoring.score_report({"ground_truth": truth, "cases": outcome["cases"]})
+    run = {"preregistration_addenda": [a["id"] for a in harness.scoring.ADDENDA]}
+    rescored = harness.scoring.score_report(
+        {"ground_truth": truth, "cases": outcome["cases"], "run": run}
+    )
     assert rescored == outcome["scores"]
 
 
@@ -144,7 +147,7 @@ def test_main_writes_the_report_with_preregistration(tmp_path):
     assert data["preregistration"]["version"] == harness.scoring.PREREGISTRATION_VERSION
     assert data["run"]["status"] == "completed"
     assert data["run"]["data"] == "synthetic only"
-    assert data["run"]["k"] == 1
+    assert data["run"]["k"] == 3
     assert "api_key" not in json.dumps(data["run"]).lower()
     assert len(data["cases"]) == 12
 
@@ -236,7 +239,14 @@ def test_report_records_the_addenda_in_force(tmp_path):
     report = tmp_path / "eval.json"
     assert harness.main(["--report", str(report)], llm=_scripted()) == 0
     data = json.loads(report.read_text(encoding="utf-8"))
-    ids = ["2026-10-27.A1", "2026-10-27.A2", "2026-12-01.A3", "2026-12-01.A4"]
+    ids = [
+        "2026-10-27.A1",
+        "2026-10-27.A2",
+        "2026-12-01.A3",
+        "2026-12-01.A4",
+        "2026-12-03.A5",
+        "2026-12-03.A6",
+    ]
     assert data["run"]["preregistration_addenda"] == ids
     assert [a["id"] for a in data["preregistration"]["addenda"]] == ids
 
@@ -248,7 +258,7 @@ def test_report_has_top_level_diagnostics(tmp_path):
     data = json.loads(report.read_text(encoding="utf-8"))
     assert "diagnostics" not in data["scores"]
     assert data["diagnostics"] == harness.scoring.diagnostics(data)
-    assert data["diagnostics"]["attempts"] == 12
+    assert data["diagnostics"]["attempts"] == 36
 
 
 def test_content_filter_refusal_is_stored_incomplete_and_fails_a_decoy(served):
@@ -467,3 +477,146 @@ def test_trajectory_check_rejects_a_reordered_or_wrong_path_to_the_same_answer(s
     assert trajectory.trajectory_matches(correct, expected)
     assert not trajectory.trajectory_matches(reordered, expected)
     assert not trajectory.trajectory_matches(wrong, expected)
+
+
+def test_unknown_tool_call_is_recorded_and_fails_only_the_a5_trajectory(served):
+    pytest.importorskip("langchain", reason="requires the optional [agent] extra")
+    from langchain_core.messages import AIMessage, ToolMessage
+    from langchain_core.messages.tool import tool_call
+
+    from rtdp.agent.llm import ScriptedChatModel
+    from rtdp.agent.runtime import build_registry
+    from rtdp.agent.tools import ApiToolExecutor
+
+    settings, client, truth = served
+    registry = build_registry(settings, client)
+    executor = ApiToolExecutor(harness.API_BASE, client, registry, max_rows=settings.agent_max_rows)
+    case = next(c for c in harness.scoring.CASES if c["name"] == "total_count")
+    script = [("drop_table", {}), ("stats_flights_per_interval", {"interval": "day"})]
+
+    def respond(messages):
+        done = sum(isinstance(m, ToolMessage) for m in messages)
+        if done < len(script):
+            name, args = script[done]
+            call = tool_call(name=name, args=args, id=f"c{done}")
+            return AIMessage(content="", tool_calls=[call])
+        return AIMessage(content="The table has 108 state vectors.")
+
+    attempt = harness.run_case(
+        case["question"].format(**truth),
+        settings=settings,
+        llm=ScriptedChatModel(respond),
+        executor=executor,
+        tools=registry.definitions(),
+    )
+    assert [c["name"] for c in attempt["tool_calls"]] == [
+        "drop_table",
+        "stats_flights_per_interval",
+    ]
+    old = harness.scoring.score_attempt(case, truth, attempt)
+    assert old["passed"] is True
+    assert old["checks"]["tool_correct"] is True
+    new = harness.scoring.score_attempt(case, truth, attempt, a5=True)
+    assert new["passed"] is False
+    assert new["checks"]["trajectory_ok"] is False
+
+
+def _all_400(calls):
+    from rtdp.agent.llm import ScriptedChatModel
+
+    def respond(_messages):
+        calls["n"] += 1
+        raise _bad_request(400)
+
+    return ScriptedChatModel(respond)
+
+
+def test_k3_systemic_rule_fires_after_the_third_cases_first_attempt(served):
+    pytest.importorskip("langchain", reason="requires the optional [agent] extra")
+    settings, client, truth = served
+    calls = {"n": 0}
+    outcome = harness.run_eval(settings, client, _all_400(calls), truth=truth, k=3)
+    assert outcome["status"] == "aborted"
+    assert "HTTP 400" in outcome["abort_reason"]
+    assert calls["n"] == 7
+    assert [len(c["attempts"]) for c in outcome["cases"]] == [3, 3, 1]
+
+
+def test_k3_failures_confined_to_one_case_do_not_abort(served):
+    pytest.importorskip("langchain", reason="requires the optional [agent] extra")
+    from langchain_core.messages import AIMessage
+
+    from rtdp.agent.llm import ScriptedChatModel
+
+    settings, client, truth = served
+    calls = {"n": 0}
+
+    def respond(_messages):
+        calls["n"] += 1
+        if calls["n"] <= 3:
+            raise _bad_request(400)
+        return AIMessage(content="I cannot answer that.")
+
+    outcome = harness.run_eval(settings, client, ScriptedChatModel(respond), truth=truth, k=3)
+    assert outcome["status"] == "completed"
+    assert len(outcome["cases"]) == 12
+    assert all(len(c["attempts"]) == 3 for c in outcome["cases"])
+
+
+def test_k3_quota_error_still_aborts_at_once(served):
+    pytest.importorskip("langchain", reason="requires the optional [agent] extra")
+    import openai
+
+    from rtdp.agent.llm import ScriptedChatModel
+
+    settings, client, truth = served
+    calls = {"n": 0}
+
+    def respond(_messages):
+        calls["n"] += 1
+        request = httpx.Request("POST", "http://llm.test/v1/chat/completions")
+        raise openai.RateLimitError(
+            "quota", response=httpx.Response(429, request=request), body=None
+        )
+
+    outcome = harness.run_eval(settings, client, ScriptedChatModel(respond), truth=truth, k=3)
+    assert outcome["status"] == "aborted" and calls["n"] == 1
+    assert "RateLimitError" in outcome["abort_reason"]
+
+
+def test_live_run_rejects_a_k_other_than_the_frozen_one(tmp_path, capsys, monkeypatch):
+    calls = []
+    monkeypatch.setattr(harness, "_evaluate", lambda workdir, args, llm, k: calls.append(k) or 0)
+    report = tmp_path / "eval.json"
+    assert harness.main(["--k", "5", "--report", str(report)]) == 2
+    err = capsys.readouterr().err
+    assert "A6" in err and "frozen" in err
+    assert not report.exists()
+    assert calls == []
+    # the frozen k passes the check; _evaluate is stubbed so no model code is reached
+    assert harness.main(["--k", "3", "--report", str(report)]) == 0
+    assert calls == [3]
+
+
+def test_k_must_be_positive():
+    with pytest.raises(SystemExit):
+        harness.main(["--k", "0", "--dry-run"])
+
+
+def test_offline_run_accepts_any_k(tmp_path):
+    pytest.importorskip("langchain", reason="requires the optional [agent] extra")
+    report = tmp_path / "eval.json"
+    assert harness.main(["--k", "2", "--report", str(report)], llm=_scripted()) == 0
+    assert json.loads(report.read_text(encoding="utf-8"))["run"]["k"] == 2
+
+
+def test_default_run_rescores_with_a5_and_a6_in_force(tmp_path):
+    pytest.importorskip("langchain", reason="requires the optional [agent] extra")
+    report = tmp_path / "eval.json"
+    assert harness.main(["--report", str(report)], llm=_scripted()) == 0
+    data = json.loads(report.read_text(encoding="utf-8"))
+    assert data["run"]["k"] == 3
+    assert {"2026-12-03.A5", "2026-12-03.A6"} <= set(data["run"]["preregistration_addenda"])
+    rescored = json.loads(json.dumps(harness.scoring.score_report(data)))
+    assert rescored == data["scores"]
+    assert "trajectory_correct" in data["scores"]["summary"]

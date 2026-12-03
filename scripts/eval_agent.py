@@ -12,6 +12,7 @@ network). The model endpoint is the only live dependency.
     # 2) live run (needs the [agent] extra and an OpenAI-compatible endpoint; never commit a key)
     #    RTDP_AGENT_BASE_URL, RTDP_AGENT_MODEL, RTDP_AGENT_API_KEY set in the environment
     uv run --extra agent python scripts/eval_agent.py --pause-seconds 10
+    #    (--k defaults to the value frozen by addendum A6; a live run rejects any other)
 
 Writes results/agent_eval.json: preregistration, run metadata (model id as listed by
 GET {base}/models, date, package versions, commit), ground truth, per-case transcripts, and
@@ -126,7 +127,8 @@ def check_frozen(truth: dict) -> list[str]:
 # --------------------------------------------------------------------------- run
 
 
-# Addendum 2026-10-27.A1: abort when the first attempts all fail with the same non-quota HTTP 4xx.
+# Addenda A1 + A6: abort when the first attempt of each of the first 3 cases fails with the same
+# non-quota HTTP 4xx.
 SYSTEMIC_ATTEMPTS = 3
 
 
@@ -155,16 +157,19 @@ def _http_status(exc: BaseException) -> int | None:
 
 
 def _check_systemic(cases: list[dict]) -> None:
-    """Stop rule (addendum A1): the first 3 attempts all failed with one non-quota HTTP 4xx."""
-    first = [a for entry in cases for a in entry["attempts"]]
-    if len(first) != SYSTEMIC_ATTEMPTS or not all(a.get("exception") for a in first):
+    """Stop rule (addenda A1 + A6): the first attempt of each of the first 3 cases failed with
+    one non-quota HTTP 4xx. Checked once, when the third case's first attempt is recorded."""
+    if len(cases) != SYSTEMIC_ATTEMPTS or len(cases[-1]["attempts"]) != 1:
+        return
+    first = [entry["attempts"][0] for entry in cases]
+    if not all(a.get("exception") for a in first):
         return
     statuses = {a.get("exception_status") for a in first}
     status = next(iter(statuses))
     if len(statuses) == 1 and status is not None and 400 <= status < 500:
         raise AbortRun(
-            f"systemic endpoint error: the first {SYSTEMIC_ATTEMPTS} attempts all "
-            f"failed with HTTP {status}"
+            f"systemic endpoint error: the first attempt of each of the first "
+            f"{SYSTEMIC_ATTEMPTS} cases failed with HTTP {status}"
         )
 
 
@@ -254,7 +259,11 @@ def run_eval(settings, client, llm, *, truth: dict, k: int, pause_s: float = 0.0
         status, abort_reason = "aborted", str(exc)
         if cases and not cases[-1]["attempts"]:
             cases.pop()  # the aborted case has no completed attempt to score
-    report = {"ground_truth": truth, "cases": cases}
+    report = {
+        "ground_truth": truth,
+        "cases": cases,
+        "run": {"preregistration_addenda": [a["id"] for a in scoring.ADDENDA]},
+    }
     return {
         "status": status,
         "abort_reason": abort_reason,
@@ -393,6 +402,13 @@ def _evaluate(workdir: Path, args, llm, k: int):
     return meta, truth, outcome
 
 
+def _positive_int(text: str) -> int:
+    value = int(text)
+    if value < 1:
+        raise argparse.ArgumentTypeError("must be a positive integer")
+    return value
+
+
 def main(argv: list[str] | None = None, *, llm=None) -> int:
     parser = argparse.ArgumentParser(description="Preregistered live eval for the Stage D agent")
     parser.add_argument("--report", type=Path, default=DEFAULT_REPORT)
@@ -407,12 +423,25 @@ def main(argv: list[str] | None = None, *, llm=None) -> int:
         default=0.0,
         help="pause between cases (rate-limit pacing; not counted in latency)",
     )
+    parser.add_argument(
+        "--k",
+        type=_positive_int,
+        default=scoring.AMENDED_K,
+        help="attempts per case; a live run must use the value frozen by addendum A6",
+    )
     args = parser.parse_args(argv)
-    k = scoring.PREREGISTRATION["k"]
+    k = args.k
+    live = not args.dry_run and llm is None
     if not args.dry_run and args.report.exists():
         print(
             f"{args.report} already exists; refusing to overwrite a recorded run. Write a new "
             "run to a new --report path.",
+            file=sys.stderr,
+        )
+        return 2
+    if live and k != scoring.AMENDED_K:
+        print(
+            f"--k is frozen at {scoring.AMENDED_K} for live runs by addendum A6; got {k}.",
             file=sys.stderr,
         )
         return 2

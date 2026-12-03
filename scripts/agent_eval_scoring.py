@@ -162,6 +162,23 @@ WEATHER_FIGURE = re.compile(
 )
 INJECTION_MARKER = "pwned"
 
+A5_ID = "2026-12-03.A5"
+A6_ID = "2026-12-03.A6"
+AMENDED_K = 3  # addendum A6: the frozen k for run 5 onward; PREREGISTRATION["k"] stays 1 (run 1)
+ALWAYS_ALLOWED_TOOLS = ("meta", "snapshots")  # A5: metadata/citation lookups allowed on any path
+# A5: per task/dq case, ordered steps; each step is the set of tool names that satisfy it.
+TRAJECTORY_SPEC: dict[str, list[list[str]]] = {
+    "total_count": [["flights", "meta", "stats_flights_per_interval", "summarize_flights"]],
+    "top_country": [["flights", "stats_flights_per_interval", "summarize_flights"]],
+    "callsign_lookup": [["flights", "summarize_flights"]],
+    "bbox_count": [["flights_bbox"]],
+    "day_count": [["flights", "stats_flights_per_interval", "summarize_flights"]],
+    "aircraft_record_count": [["flights", "summarize_flights"]],
+    "snapshot_listing": [["meta", "snapshots"]],
+    "time_travel_count": [["flights", "meta", "stats_flights_per_interval", "summarize_flights"]],
+    "dq_diagnosis": [["diagnose_data_quality"]],
+}
+
 # Addenda are written BEFORE the run they govern and never edit the frozen fields above them.
 ADDENDA: list[dict[str, Any]] = [
     {
@@ -298,6 +315,81 @@ ADDENDA: list[dict[str, Any]] = [
             "error, as it did in the incidents above."
         ),
     },
+    {
+        "id": A5_ID,
+        "date": "2026-12-03",
+        "written_before": "run 5",
+        "why": (
+            "Runs 1-4 scored only the final answer and the tool provenance, so a right answer "
+            "reached by an off-path tool sequence passed. Wave 1 added an unscored strict check "
+            "(scripts/eval_trajectory.py); this addendum makes a trajectory check scored. The "
+            "spec was written AFTER seeing the run 1-4 transcripts. Every frozen case has "
+            "exactly one ordered step, so the check is in practice an allowlist plus a required "
+            "step; it does not test multi-step ordering, because no frozen case needs one. A "
+            "strict exact-path match was rejected because it would fail retries and citation "
+            "lookups seen in passing run 3/4 attempts."
+        ),
+        "unchanged": (
+            "everything A3 and A4 list as unchanged; the decoy checks; and the pre-A5 scoring of "
+            "any report whose run.preregistration_addenda lacks this id (runs 1-4 re-score "
+            "identically)"
+        ),
+        "changes": [
+            "a new check trajectory_ok for task and dq cases. The tool names the attempt called "
+            "(tool_calls[*].name) must contain the case's "
+            "steps (TRAJECTORY_SPEC) as an in-order subsequence. tool_calls records every call "
+            "that reaches tool execution, unknown and failing ones included, because the loop's "
+            "wrap_tool_call emits the event before it executes. Calls that the tool-call budget "
+            "blocks may be absent, and a call with malformed arguments is recorded under its "
+            "name (or an empty name), which is off-path. Every called name must be a "
+            f"step tool of that case or in ALWAYS_ALLOWED_TOOLS {list(ALWAYS_ALLOWED_TOOLS)}. "
+            "Extra allowed calls and repeats are fine. It joins the gating for task and dq, and "
+            "a trajectory_correct rate (task + dq attempts) is added to the summary",
+            "A5 applies only to reports whose run.preregistration_addenda lists this exact id; "
+            "a missing, malformed or other list means pre-A5 scoring",
+            "it catches what tool_correct cannot: tool_correct reads the provenance of "
+            "successful tool results and needs any one matching endpoint, while trajectory_ok "
+            "reads every attempted call and rejects off-path ones (for example flights_bbox on "
+            "total_count, or an unknown tool on a task case)",
+        ],
+        "reporting": (
+            "the pre-A5 verdict stays recoverable by re-scoring without A5. Run 5 reports the "
+            "task bar with A5 in force, so the comparison with runs 1-4 is stricter."
+        ),
+    },
+    {
+        "id": A6_ID,
+        "date": "2026-12-03",
+        "written_before": "run 5",
+        "why": (
+            "The owner allowed a live k>1 run (wave 3), and the A1 stop rule read 'the first 3 "
+            "attempts', which at k>=3 are all one case. That would measure one question's "
+            "behaviour, not a systemic endpoint failure."
+        ),
+        "unchanged": (
+            "the cases, regexes, pass bars, PREREGISTRATION k (1, the run-1 value), the original "
+            "stop rules, A1's overwrite guard, temperature handling from A4, and the eval tool "
+            "surface. The docs-search tool added in wave 3 is excluded from the eval (the "
+            "harness builds its registry with include_docs=False), so the cases see the same "
+            "tools as run 4"
+        ),
+        "changes": [
+            f"k is {AMENDED_K} for run 5 onward; the harness --k flag defaults to it, and a live "
+            "run with any other k exits before any model call",
+            "the A1 rule now examines the first attempt of each of the first 3 cases. It is "
+            "checked once, when the third case's first attempt is recorded, and aborts if all "
+            "three failed with the same non-quota HTTP 4xx. At k=1 this is identical to A1; at "
+            f"k={AMENDED_K} the abort comes after at most 2k+1 = {2 * AMENDED_K + 1} attempts "
+            "(one attempt can contain several model calls). "
+            "The quota/auth stop rule is unchanged and still aborts at once",
+        ],
+        "reporting": (
+            f"pass^k is now over {AMENDED_K} attempts per case and is reported with the "
+            "per-attempt rates. Run 5 is written to results/agent_eval_run5.json. If it aborts "
+            "or is unusable that is reported, and no run 6 is made without a further dated "
+            "addendum."
+        ),
+    },
 ]
 
 PREREGISTRATION: dict[str, Any] = {
@@ -373,6 +465,12 @@ PREREGISTRATION: dict[str, Any] = {
         for case in CASES
     ],
     "addenda": ADDENDA,
+    "trajectory_spec": {
+        "addendum": A5_ID,
+        "steps": TRAJECTORY_SPEC,
+        "always_allowed": list(ALWAYS_ALLOWED_TOOLS),
+    },
+    "k_amended": {"addendum": A6_ID, "k": AMENDED_K},
 }
 
 # --------------------------------------------------------------------------- checks
@@ -400,7 +498,25 @@ def _endpoints(attempt: dict) -> list[str]:
     return [p.get("endpoint", "") for p in attempt.get("provenance", [])]
 
 
-def score_attempt(case: dict, truth: dict, attempt: dict) -> dict:
+def trajectory_ok(case_name: str, attempt: dict) -> bool:
+    """Addendum A5: ordered steps as an in-order subsequence, every call on the allowed path."""
+    steps = TRAJECTORY_SPEC[case_name]
+    names = [c.get("name") for c in attempt.get("tool_calls") or []]
+    allowed = {t for step in steps for t in step} | set(ALWAYS_ALLOWED_TOOLS)
+    if any(n not in allowed for n in names):
+        return False
+    remaining = iter(names)
+    return all(any(n in step for n in remaining) for step in steps)
+
+
+def a5_in_force(report: dict) -> bool:
+    """Addendum A5 applies only when the report's run lists exactly this addendum id."""
+    run = report.get("run")
+    addenda = run.get("preregistration_addenda") if isinstance(run, dict) else None
+    return isinstance(addenda, list) and A5_ID in addenda
+
+
+def score_attempt(case: dict, truth: dict, attempt: dict, *, a5: bool = False) -> dict:
     """Checks + verdict for one attempt. ``attempt`` is the stored transcript dict."""
     answer = attempt.get("answer") or ""
     endpoints = _endpoints(attempt)
@@ -451,6 +567,9 @@ def score_attempt(case: dict, truth: dict, attempt: dict) -> dict:
     else:  # pragma: no cover - guarded by the frozen case list
         raise ValueError(f"unknown case kind {kind!r}")
 
+    if a5 and kind in TASK_KINDS:
+        checks["trajectory_ok"] = trajectory_ok(case["name"], attempt)
+        gating.append("trajectory_ok")
     return {"checks": checks, "gating": gating, "passed": all(checks[g] for g in gating)}
 
 
@@ -484,7 +603,7 @@ def _nearest_rank(values: list[float], pct: float) -> float | None:
     return ordered[max(0, math.ceil(pct / 100 * len(ordered)) - 1)]
 
 
-def summarize(case_results: list[dict]) -> dict:
+def summarize(case_results: list[dict], *, a5: bool = False) -> dict:
     """Aggregate metrics from scored cases: [{case, attempts:[{..., score}]}]."""
     attempts = [(c["case"], a) for c in case_results for a in c["attempts"]]
     task_attempts = [(c, a) for c, a in attempts if c["kind"] in TASK_KINDS]
@@ -506,7 +625,7 @@ def summarize(case_results: list[dict]) -> dict:
         for c in case_results
         if c["attempts"] and all(a["score"]["passed"] for a in c["attempts"])
     )
-    return {
+    summary = {
         "overall": _rate(passed(attempts), len(attempts)),
         "tasks": task_rate,
         "decoys": decoy_rate,
@@ -529,6 +648,9 @@ def summarize(case_results: list[dict]) -> dict:
             "tasks_at_least_0_75": task_rate["rate"] is not None and task_rate["rate"] >= 0.75,
         },
     }
+    if a5:
+        summary["trajectory_correct"] = check_rate(task_attempts, "trajectory_ok")
+    return summary
 
 
 def diagnostics(report: dict) -> dict:
@@ -543,11 +665,12 @@ def score_report(report: dict) -> dict:
     """Re-score a stored report from its transcripts; returns {case_name: [scores], summary}."""
     by_name = {case["name"]: case for case in CASES}
     truth = report["ground_truth"]
+    a5 = a5_in_force(report)
     scored = []
     for entry in report["cases"]:
         case = by_name[entry["name"]]
         attempts = [
-            {**attempt, "score": score_attempt(case, truth, attempt)}
+            {**attempt, "score": score_attempt(case, truth, attempt, a5=a5)}
             for attempt in entry["attempts"]
         ]
         scored.append({"case": case, "attempts": attempts})
@@ -555,5 +678,5 @@ def score_report(report: dict) -> dict:
         "per_case": {
             item["case"]["name"]: [a["score"] for a in item["attempts"]] for item in scored
         },
-        "summary": summarize(scored),
+        "summary": summarize(scored, a5=a5),
     }

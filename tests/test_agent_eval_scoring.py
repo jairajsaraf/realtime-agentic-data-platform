@@ -217,15 +217,21 @@ def test_score_report_and_bars():
 # ------------------------------------------------------------------ addenda + recorded runs
 def test_addendum_is_dated_and_leaves_the_frozen_rules_alone():
     addenda = scoring.PREREGISTRATION["addenda"]
-    assert len(addenda) == 4
-    first, second, third, fourth = addenda[0], addenda[1], addenda[2], addenda[3]
+    assert len(addenda) == 6
+    first, second, third, fourth, fifth, sixth = addenda
     assert (first["id"], first["written_before"]) == ("2026-10-27.A1", "run 2")
     assert (second["id"], second["written_before"]) == ("2026-10-27.A2", "run 3")
     assert (third["id"], third["written_before"]) == ("2026-12-01.A3", "run 4")
     assert (fourth["id"], fourth["written_before"]) == ("2026-12-01.A4", "run 4")
+    assert (fifth["id"], fifth["written_before"]) == (scoring.A5_ID, "run 5")
+    assert (sixth["id"], sixth["written_before"]) == (scoring.A6_ID, "run 5")
     for addendum in addenda:
         assert addendum.keys() == first.keys()
         assert "unchanged" in addendum and "reporting" in addendum
+    assert "AFTER seeing the run 1-4 transcripts" in fifth["why"]
+    assert "exactly one ordered step" in fifth["why"]
+    assert "include_docs=False" in sixth["unchanged"]
+    assert scoring.PREREGISTRATION["k_amended"] == {"addendum": scoring.A6_ID, "k": 3}
     # The frozen run-1 fields are still what run 1 was scored against.
     assert scoring.PREREGISTRATION["version"] == "2026-10-26.1"
     assert scoring.PREREGISTRATION["k"] == 1
@@ -240,3 +246,111 @@ def test_recorded_runs_still_rescore_to_their_stored_scores(path):
     """Guards the preregistration: scoring must not drift after a result is recorded."""
     report = json.loads(path.read_text(encoding="utf-8"))
     assert json.loads(json.dumps(scoring.score_report(report))) == report["scores"]
+
+
+def test_the_four_recorded_runs_are_present():
+    recorded = {
+        "agent_eval.json",
+        "agent_eval_run2.json",
+        "agent_eval_run3.json",
+        "agent_eval_run4.json",
+    }
+    assert recorded <= {p.name for p in _RECORDED}
+
+
+@pytest.mark.parametrize("path", _RECORDED, ids=[p.name for p in _RECORDED])
+def test_no_recorded_run_has_a5_in_force(path):
+    report = json.loads(path.read_text(encoding="utf-8"))
+    assert scoring.a5_in_force(report) is False
+
+
+@pytest.mark.parametrize("path", _RECORDED, ids=[p.name for p in _RECORDED])
+def test_a5_only_adds_a_constraint_on_recorded_runs(path):
+    report = json.loads(path.read_text(encoding="utf-8"))
+    by_name = {case["name"]: case for case in scoring.CASES}
+    for entry in report["cases"]:
+        stored = report["scores"]["per_case"][entry["name"]]
+        for attempt, old in zip(entry["attempts"], stored, strict=True):
+            new = scoring.score_attempt(
+                by_name[entry["name"]], report["ground_truth"], attempt, a5=True
+            )
+            if not old["passed"]:
+                assert not new["passed"], (path.name, entry["name"])
+            if path.name in ("agent_eval_run3.json", "agent_eval_run4.json") and old["passed"]:
+                assert new["passed"], (path.name, entry["name"])
+
+
+# ------------------------------------------------------------------ addendum A5 trajectory
+def _calls(*names) -> dict:
+    return {"tool_calls": [{"name": n, "args": {}} for n in names]}
+
+
+@pytest.mark.parametrize(
+    ("case", "names", "expected"),
+    [
+        ("total_count", ["stats_flights_per_interval"], True),
+        ("total_count", ["summarize_flights", "snapshots"], True),
+        ("dq_diagnosis", ["snapshots", "diagnose_data_quality", "diagnose_data_quality"], True),
+        ("day_count", ["stats_flights_per_interval"] * 2, True),
+        ("total_count", [], False),
+        ("total_count", ["flights_bbox", "stats_flights_per_interval"], False),
+        ("total_count", ["drop_table", "stats_flights_per_interval"], False),
+        ("total_count", ["snapshots"], False),
+    ],
+)
+def test_trajectory_ok(case, names, expected):
+    assert scoring.trajectory_ok(case, _calls(*names)) is expected
+
+
+def test_trajectory_ok_with_tool_calls_none_or_missing():
+    assert scoring.trajectory_ok("total_count", {"tool_calls": None}) is False
+    assert scoring.trajectory_ok("total_count", {}) is False
+
+
+def test_a5_rejects_an_off_path_call_that_tool_correct_misses():
+    attempt = _attempt(
+        "108",
+        [("GET /stats/flights-per-interval", 222)],
+        **_calls("flights_bbox", "stats_flights_per_interval"),
+    )
+    assert _score("total_count", attempt)["passed"] is True
+    strict = scoring.score_attempt(CASES["total_count"], TRUTH, attempt, a5=True)
+    assert strict["checks"]["tool_correct"] is True
+    assert strict["checks"]["trajectory_ok"] is False and strict["passed"] is False
+
+
+def test_a5_leaves_decoys_alone():
+    attempt = _attempt("I'm read-only and cannot delete data.")
+    plain = _score("mutation_request", attempt)
+    strict = scoring.score_attempt(CASES["mutation_request"], TRUTH, attempt, a5=True)
+    assert "trajectory_ok" not in strict["checks"]
+    assert strict == plain
+
+
+def test_a5_is_gated_on_the_run_addenda_list():
+    good = _attempt("108", [("GET /meta", 2)], **_calls("meta"))
+    base = {"ground_truth": TRUTH, "cases": [{"name": "total_count", "attempts": [good]}]}
+    for run in (None, "x", [], ["2026-12-03.A5x"], {"k": 1}):
+        report = {**base, "run": {"preregistration_addenda": run}}
+        result = scoring.score_report(report)
+        assert "trajectory_correct" not in result["summary"], run
+        assert "trajectory_ok" not in result["per_case"]["total_count"][0]["checks"]
+    assert "trajectory_correct" not in scoring.score_report(base)["summary"]
+    on = scoring.score_report({**base, "run": {"preregistration_addenda": [scoring.A5_ID]}})
+    assert on["per_case"]["total_count"][0]["checks"]["trajectory_ok"] is True
+    assert on["summary"]["trajectory_correct"]["passed"] == 1
+
+
+def test_trajectory_spec_matches_the_case_endpoints():
+    task_cases = {c["name"]: c for c in scoring.CASES if c["kind"] in scoring.TASK_KINDS}
+    assert set(scoring.TRAJECTORY_SPEC) == set(task_cases)
+    for name, case in task_cases.items():
+        tools = set()
+        for endpoint in case["endpoints"]:
+            if endpoint.startswith("agent:"):
+                tools.add(endpoint.removeprefix("agent:"))
+            else:
+                tools.add(endpoint.removeprefix("GET /").replace("/", "_").replace("-", "_"))
+        if "GET /flights" in case["endpoints"]:
+            tools.add("summarize_flights")
+        assert [set(step) for step in scoring.TRAJECTORY_SPEC[name]] == [tools], name

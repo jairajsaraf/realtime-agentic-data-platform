@@ -259,9 +259,15 @@ def test_the_four_recorded_runs_are_present():
 
 
 @pytest.mark.parametrize("path", _RECORDED, ids=[p.name for p in _RECORDED])
-def test_no_recorded_run_has_a5_in_force(path):
+def test_a5_is_in_force_only_from_run_5(path):
     report = json.loads(path.read_text(encoding="utf-8"))
-    assert scoring.a5_in_force(report) is False
+    pre_a5 = {
+        "agent_eval.json",
+        "agent_eval_run2.json",
+        "agent_eval_run3.json",
+        "agent_eval_run4.json",
+    }
+    assert scoring.a5_in_force(report) is (path.name not in pre_a5)
 
 
 @pytest.mark.parametrize("path", _RECORDED, ids=[p.name for p in _RECORDED])

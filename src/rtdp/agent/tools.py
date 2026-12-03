@@ -20,7 +20,7 @@ from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
 from ..telemetry import span
-from . import dq
+from . import docs, dq
 
 if TYPE_CHECKING:
     import httpx
@@ -36,6 +36,7 @@ READ_PATH_ALLOWLIST: tuple[str, ...] = (
 
 DIAGNOSE_TOOL_NAME = "diagnose_data_quality"
 SUMMARY_TOOL_NAME = "summarize_flights"
+DOCS_TOOL_NAME = "search_docs"
 # Column -> (unit, plausible range). OpenSky reports metres and m/s. Values outside the range are
 # kept out of the ranking and listed instead: live feeds carry sentinels such as 32,766 m.
 # ponytail: fixed bounds (20 km is above any airliner or business-jet ceiling); widen if needed.
@@ -216,6 +217,7 @@ def build_registry_from_openapi(
     *,
     allowlist: tuple[str, ...] = READ_PATH_ALLOWLIST,
     include_diagnose: bool = True,
+    include_docs: bool = True,
 ) -> ToolRegistry:
     """Transform allowlisted GET operations in an OpenAPI spec into a :class:`ToolRegistry`."""
     tools: list[ApiTool] = []
@@ -253,7 +255,28 @@ def build_registry_from_openapi(
         )
     if include_diagnose:
         tools += [_diagnose_tool(), _summary_tool()]
+    if include_docs:
+        tools.append(_docs_tool())
     return ToolRegistry(tools)
+
+
+def _docs_tool() -> ApiTool:
+    return ApiTool(
+        name=DOCS_TOOL_NAME,
+        method="GET",
+        path="",
+        description=(
+            "Read-only lexical search of the project's documentation (README, RUNBOOK, deploy "
+            "guides, ADRs). Returns short snippets with file and heading. Use it for how-to, "
+            "operations and architecture questions, not for flight data."
+        ),
+        param_types={"query": "string", "limit": "integer"},
+        required=("query",),
+        param_descriptions={
+            "query": "Words to look up in the project's README, RUNBOOK, deploy guides and ADRs.",
+            "limit": "Maximum results (default 5, max 10).",
+        },
+    )
 
 
 def _diagnose_tool() -> ApiTool:
@@ -327,7 +350,7 @@ def _summary_tool() -> ApiTool:
     )
 
 
-def static_registry(*, include_diagnose: bool = True) -> ToolRegistry:
+def static_registry(*, include_diagnose: bool = True, include_docs: bool = True) -> ToolRegistry:
     """Hand-curated fallback mirroring the Stage 2A read endpoints (offline/fallback path)."""
     tools = [
         ApiTool("health", "GET", "/health", "Liveness and current snapshot id."),
@@ -386,6 +409,8 @@ def static_registry(*, include_diagnose: bool = True) -> ToolRegistry:
     ]
     if include_diagnose:
         tools += [_diagnose_tool(), _summary_tool()]
+    if include_docs:
+        tools.append(_docs_tool())
     return ToolRegistry(tools)
 
 
@@ -578,6 +603,8 @@ class ApiToolExecutor:
             return self._diagnose(cleaned)
         if name == SUMMARY_TOOL_NAME:
             return self._summarize(cleaned)
+        if name == DOCS_TOOL_NAME:
+            return self._search_docs(cleaned)
         fields = arguments.get("fields") if tool.path in _ROW_LIST_PATHS else None
         if isinstance(fields, str):
             fields = [f.strip() for f in fields.split(",") if f.strip()]
@@ -631,6 +658,14 @@ class ApiToolExecutor:
             error=None if ok else _http_error(status, data),
             next_offset=next_offset,
         )
+
+    def _search_docs(self, params: dict) -> ToolResult:
+        endpoint = f"agent:{DOCS_TOOL_NAME}"
+        try:
+            data = docs.search(params["query"], params.get("limit") or 5)
+        except (docs.DocsUnavailable, ValueError) as exc:
+            return ToolResult(DOCS_TOOL_NAME, endpoint, params, ok=False, error=str(exc))
+        return ToolResult(DOCS_TOOL_NAME, endpoint, params, ok=True, data=data)
 
     def _diagnose(self, params: dict) -> ToolResult:
         endpoint = f"agent:{DIAGNOSE_TOOL_NAME}"

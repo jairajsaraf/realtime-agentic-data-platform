@@ -258,6 +258,7 @@ def step_rescore_eval(path: Path = EVAL_PATH, *, scoring=None) -> dict:
         "addenda": run.get("preregistration_addenda", []),
         "tasks": summary["tasks"],
         "decoys": summary["decoys"],
+        "pass_hat_k": summary.get("pass_hat_k"),
         "tool_correctness": summary["tool_correctness"],
         "citation_present": summary["citation_present"],
         "latency_s": summary["latency_s"],
@@ -442,6 +443,10 @@ def render_table(metrics: dict) -> str:
             f"{evaluation['status']}: tasks {_pct(evaluation['tasks'])}, decoys "
             f"{_pct(evaluation['decoys'])}"
         )
+        k = evaluation.get("k")
+        if isinstance(k, int) and k > 1 and evaluation.get("pass_hat_k"):
+            all_passed = _pct(evaluation["pass_hat_k"])
+            text += f", pass^{k} (cases whose {k} attempts all passed) {all_passed}"
         errors = evaluation["endpoint_errors"]
         if errors["attempts"]:
             codes = ", ".join(f"HTTP {k} x{v}" for k, v in sorted(errors["http_statuses"].items()))

@@ -59,6 +59,11 @@ build-backend = "hatchling.build"
 [tool.hatch.build.targets.wheel]
 packages = ["src/rtdp"]
 
+# Ships the tracked docs the agent's search_docs tool reads (see src/hatch_build.py). The hook
+# lives under src/ because the Docker build context copies only src/ and README.md.
+[tool.hatch.build.targets.wheel.hooks.custom]
+path = "src/hatch_build.py"
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q"

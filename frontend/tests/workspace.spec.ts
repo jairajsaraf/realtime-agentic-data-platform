@@ -63,6 +63,16 @@ test("a null error body still gives a safe message", async ({ page }) => {
     await expect(alert).not.toContainText("Cannot read");
 });
 
+test("docs search shows its source chip and inspectable evidence", async ({ page }) => {
+    await page.route("**/api/ask", route => route.fulfill({ json: { answer: "See the runbook.", complete: true, error: null, turns: 2, tokens: null, provenance: [{ endpoint: "agent:search_docs", snapshot_id: null }], tool_events: [{ event: "tool_call", data: { name: "search_docs", args: { query: "rollback" }, id: "d1" } }, { event: "tool_result", data: { tool_name: "search_docs", endpoint: "agent:search_docs", ok: true, data: { results: [{ file: "RUNBOOK.md", heading: "Rollback", snippet: "..." }] } } }] } }));
+    await page.goto("/");
+    await page.getByRole("button", { name: "Ask agent" }).click();
+    await expect(page.getByText("agent:search_docs", { exact: false }).first()).toBeVisible();
+    await page.getByText("Inspect executed tools and evidence").click();
+    await expect(page.getByText('"search_docs"', { exact: false }).first()).toBeVisible();
+    await expect(page.getByText('"RUNBOOK.md"', { exact: false })).toBeVisible();
+});
+
 test("choosing an aircraft in explore mode pans the map to it", async ({ page }) => {
     const far = { ...observation, icao24: "f00009", callsign: "DEMO09", latitude: 40, longitude: -5 };
     await page.route("**/api/map", route => route.fulfill({ json: {

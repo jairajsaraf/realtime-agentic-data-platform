@@ -20,7 +20,7 @@ from collections import OrderedDict, deque
 from dataclasses import asdict, is_dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 from urllib.parse import urlsplit
 
 from fastapi import FastAPI, HTTPException, Request, Response
@@ -372,6 +372,21 @@ SESSION_TTL_SECONDS = 1800
 MAX_SESSIONS = 50
 MAX_SESSION_QUESTIONS = 10
 HISTORY_QUESTIONS = 4
+PROPOSAL_TTL_SECONDS = 300
+REFRESH_ACTION = "refresh_map"
+REFRESH_DESCRIPTION = "Refresh the map from the latest table snapshot."
+REFRESH_TOOL_DEFINITION = {
+    "type": "function",
+    "function": {
+        "name": "refresh_map",
+        "description": (
+            "Propose refreshing the demo map from the latest table snapshot. This only proposes "
+            "it: a person must approve it in the demo UI before it runs, and they may reject it. "
+            "Use it only when the user asks to refresh or update the map."
+        ),
+        "parameters": {"type": "object", "properties": {}},
+    },
+}
 _SESSION_ID = re.compile(r"[A-Za-z0-9_-]{1,128}")
 # ponytail: memory ceiling. Per-session state is bounded by MAX_SESSION_QUESTIONS x the existing
 # per-question caps (8 tool calls x 100 rows), compacted to one checkpoint; the total by
@@ -382,6 +397,14 @@ def _in_memory_saver():
     from langgraph.checkpoint.memory import InMemorySaver
 
     return InMemorySaver()
+
+
+def _fail(status, code, message):
+    raise HTTPException(status, detail={"code": code, "message": message})
+
+
+def public_proposal(pending):
+    return {"id": pending["id"], "action": REFRESH_ACTION, "description": REFRESH_DESCRIPTION}
 
 
 class Session:
@@ -395,6 +418,9 @@ class Session:
         self.saver = new_saver()
         self.questions = 0
         self.last_used = now
+        self.pending = None  # {"id", "interrupts", "question", "created"} awaiting a decision
+        self.decided = set()
+        self.expired = set()
 
     def reset(self):
         """Drop the history; the id and question count stay."""
@@ -415,9 +441,8 @@ class SessionStore:
     """In-process conversation sessions. Nothing is written to disk.
 
     Each session owns its own saver, so one conversation can never read another's history. The
-    seam for approval pause/resume (#13): a pending-interrupt field on ``Session``, resume on the
-    same saver and thread; ``compact`` already skips checkpoints that have pending writes.
-    Session ids are secrets: never log them.
+    A session holds at most one pending approval proposal; ``claim`` spends it exactly once and
+    the run resumes on the same saver and thread. Session ids are secrets: never log them.
     """
 
     def __init__(self, clock, new_saver=None):
@@ -426,14 +451,46 @@ class SessionStore:
         self._sessions = OrderedDict()
         self._lock = threading.Lock()
 
+    def _sweep(self, now):
+        for key in [
+            k for k, v in self._sessions.items() if now - v.last_used >= SESSION_TTL_SECONDS
+        ]:
+            del self._sessions[key]
+
+    @staticmethod
+    def _expire(session):
+        session.expired.add(session.pending["id"])
+        session.pending = None
+        session.reset()
+
+    def claim(self, supplied, proposal_id):
+        """Spend a pending proposal. Never creates a session. Returns ``(session, proposal)``."""
+        with self._lock:
+            now = self._clock()
+            self._sweep(now)
+            session = self._sessions.get(supplied) if _SESSION_ID.fullmatch(supplied) else None
+            pending = session.pending if session else None
+            known = pending and pending["id"] == proposal_id
+            if session is None or not (
+                known or proposal_id in session.decided or proposal_id in session.expired
+            ):
+                _fail(404, "proposal_not_found", "This proposal is unknown or has expired.")
+            if proposal_id in session.decided:
+                _fail(409, "proposal_decided", "This proposal was already decided.")
+            if known and now - pending["created"] >= PROPOSAL_TTL_SECONDS:
+                self._expire(session)
+            if proposal_id in session.expired:
+                _fail(410, "proposal_expired", "This proposal expired. Ask again.")
+            session.pending = None
+            session.decided.add(proposal_id)
+            session.last_used = now
+            return session, pending
+
     def resolve(self, supplied):
         """Return the supplied session, or a new one if it is unknown, malformed or expired."""
         with self._lock:
             now = self._clock()
-            for key in [
-                k for k, v in self._sessions.items() if now - v.last_used >= SESSION_TTL_SECONDS
-            ]:
-                del self._sessions[key]
+            self._sweep(now)
             if _SESSION_ID.fullmatch(supplied) and supplied in self._sessions:
                 session = self._sessions[supplied]
                 self._sessions.move_to_end(supplied)
@@ -442,6 +499,17 @@ class SessionStore:
                     self._sessions.popitem(last=False)
                 session = Session(secrets.token_urlsafe(32), self._new_saver, now)
                 self._sessions[session.id] = session
+            if session.pending and now - session.pending["created"] >= PROPOSAL_TTL_SECONDS:
+                self._expire(session)
+            if session.pending:
+                raise HTTPException(
+                    409,
+                    detail={
+                        "code": "decision_pending",
+                        "message": "Approve or reject the proposed action first.",
+                        "proposal": public_proposal(session.pending),
+                    },
+                )
             if session.questions >= MAX_SESSION_QUESTIONS:
                 raise HTTPException(
                     409,
@@ -463,6 +531,11 @@ class _ClientGone(BaseException):
 
 class Question(BaseModel):
     question: str = Field(min_length=1, max_length=2000)
+
+
+class Decision(BaseModel):
+    proposal_id: str = Field(pattern=r"^[A-Za-z0-9_-]{1,64}$")
+    decision: Literal["approve", "reject"]
 
 
 def is_model_timeout(error: Exception) -> bool:
@@ -496,6 +569,10 @@ def create_demo_app(backend: Backend, *, answer=None, clock=time.monotonic) -> F
     Conversation memory is opt-in: send an ``X-Demo-Session`` header (any value, e.g. ``new``) on
     either route. An unknown, malformed or expired id starts a new conversation; the response
     carries the id to send next time. Without the header every question is independent.
+
+    With a session the agent may propose refreshing the map. The run then pauses (``complete``
+    false, ``proposal`` set) and the session accepts nothing else until
+    ``POST /demo/ask/decision`` approves or rejects it; that call resumes the same run.
     """
     from rtdp.telemetry import instrument_fastapi, span
 
@@ -603,6 +680,105 @@ def create_demo_app(backend: Backend, *, answer=None, clock=time.monotonic) -> F
             result["detail"] = {"code": "unavailable", "message": "Read API is unavailable."}
         return JSONResponse(result, status_code=200 if ready else 503)
 
+    def build_frame():
+        """Read the latest snapshot into a map frame. Raises ``HTTPException`` or any error."""
+        meta = backend.call("/meta")
+        if meta["status"] != 200:
+            fail(503, "unavailable", "Read API is unavailable.")
+        snapshot = meta["response"]["current_snapshot_id"]
+        if backend.settings.demo_data_mode == "synthetic":
+            start, end = WINDOW_START, WINDOW_END
+            expected_source = "opensky_synthetic_demo"
+        else:
+            now = datetime.now(UTC)
+            start, end = (now - timedelta(minutes=15)).isoformat(), now.isoformat()
+            expected_source = "opensky_live"
+        rows, partial = [], False
+        if snapshot is not None:
+            page_size = min(1000, backend.settings.api_max_limit)
+            offset = 0
+            for _ in range(5):
+                result = backend.call(
+                    "/flights",
+                    start=start,
+                    end=end,
+                    as_of_snapshot_id=snapshot,
+                    limit=page_size,
+                    offset=offset,
+                )
+                if result["status"] != 200:
+                    fail(503, "unavailable", "Read API is unavailable.")
+                items = result["response"]["items"]
+                if result["response"].get("snapshot_id") != snapshot:
+                    fail(503, "unavailable", "Snapshot changed during read.")
+                rows.extend(row for row in items if row.get("source_name") == expected_source)
+                offset += len(items)
+                # Remote settings may clamp our requested page size. Only an
+                # empty remote page proves completion; local limits are known.
+                if not items or (
+                    backend.settings.demo_data_mode == "synthetic" and len(items) < page_size
+                ):
+                    break
+            else:
+                partial = True
+        fields = (
+            "icao24",
+            "callsign",
+            "latitude",
+            "longitude",
+            "true_track",
+            "time_position",
+            "last_contact",
+            "event_time",
+            "ingest_time",
+            "source_name",
+        )
+        frame = {
+            "snapshot_id": str(snapshot) if snapshot is not None else None,
+            "mode": backend.settings.demo_data_mode,
+            "window": {"start": start, "end": end},
+            "partial": partial,
+            "observations": [{key: row.get(key) for key in fields} for row in rows],
+        }
+        return frame
+
+    def force_refresh():
+        """Rebuild the map now, ignoring the cache window and failure backoff. Read-only."""
+        from rtdp.agent.runtime import ToolResult
+
+        name, endpoint = REFRESH_ACTION, "demo:refresh_map"
+        if not cache_lock.acquire(timeout=30):
+            return ToolResult(
+                tool_name=name,
+                endpoint=endpoint,
+                params={},
+                ok=False,
+                error="A map refresh is already in progress.",
+            )
+        try:
+            frame = build_frame()
+            cached[:] = [frame, clock()]
+        except Exception as exc:
+            failed_refresh[0] = clock()
+            logging.getLogger(__name__).error("demo refresh failure: %s", type(exc).__name__)
+            return ToolResult(
+                tool_name=name, endpoint=endpoint, params={}, ok=False, error="Map refresh failed."
+            )
+        finally:
+            cache_lock.release()
+        return ToolResult(
+            tool_name=name,
+            endpoint=endpoint,
+            params={},
+            ok=True,
+            snapshot_id=int(frame["snapshot_id"] or 0) or None,
+            data={
+                "mode": frame["mode"],
+                "observations": len(frame["observations"]),
+                "partial": frame["partial"],
+            },
+        )
+
     @app.get("/demo/map")
     def map_frame(request: Request):
         authorize(request)
@@ -621,67 +797,7 @@ def create_demo_app(backend: Backend, *, answer=None, clock=time.monotonic) -> F
             if cached[0] is not None and clock() - cached[1] < 30:
                 return cached[0]
             try:
-                meta = backend.call("/meta")
-                if meta["status"] != 200:
-                    fail(503, "unavailable", "Read API is unavailable.")
-                snapshot = meta["response"]["current_snapshot_id"]
-                if backend.settings.demo_data_mode == "synthetic":
-                    start, end = WINDOW_START, WINDOW_END
-                    expected_source = "opensky_synthetic_demo"
-                else:
-                    now = datetime.now(UTC)
-                    start, end = (now - timedelta(minutes=15)).isoformat(), now.isoformat()
-                    expected_source = "opensky_live"
-                rows, partial = [], False
-                if snapshot is not None:
-                    page_size = min(1000, backend.settings.api_max_limit)
-                    offset = 0
-                    for _ in range(5):
-                        result = backend.call(
-                            "/flights",
-                            start=start,
-                            end=end,
-                            as_of_snapshot_id=snapshot,
-                            limit=page_size,
-                            offset=offset,
-                        )
-                        if result["status"] != 200:
-                            fail(503, "unavailable", "Read API is unavailable.")
-                        items = result["response"]["items"]
-                        if result["response"].get("snapshot_id") != snapshot:
-                            fail(503, "unavailable", "Snapshot changed during read.")
-                        rows.extend(
-                            row for row in items if row.get("source_name") == expected_source
-                        )
-                        offset += len(items)
-                        # Remote settings may clamp our requested page size. Only an
-                        # empty remote page proves completion; local limits are known.
-                        if not items or (
-                            backend.settings.demo_data_mode == "synthetic"
-                            and len(items) < page_size
-                        ):
-                            break
-                    else:
-                        partial = True
-                fields = (
-                    "icao24",
-                    "callsign",
-                    "latitude",
-                    "longitude",
-                    "true_track",
-                    "time_position",
-                    "last_contact",
-                    "event_time",
-                    "ingest_time",
-                    "source_name",
-                )
-                frame = {
-                    "snapshot_id": str(snapshot) if snapshot is not None else None,
-                    "mode": backend.settings.demo_data_mode,
-                    "window": {"start": start, "end": end},
-                    "partial": partial,
-                    "observations": [{key: row.get(key) for key in fields} for row in rows],
-                }
+                frame = build_frame()
                 cached[:] = [frame, clock()]
                 return frame
             except HTTPException:
@@ -714,26 +830,30 @@ def create_demo_app(backend: Backend, *, answer=None, clock=time.monotonic) -> F
             session = sessions.resolve(supplied) if supplied is not None else None
             recent_runs.append(clock())
             last_started[0] = clock()
-            # RTDP_AGENT_MAX_TURNS may raise the demo's 4-turn default, up to 10.
-            turns = (
-                backend.settings.agent_max_turns
-                if "agent_max_turns" in backend.settings.model_fields_set
-                else 4
-            )
-            settings = backend.settings.model_copy(
-                update={
-                    "agent_max_turns": max(1, min(turns, 10)),
-                    "agent_max_tool_calls": 8,
-                    "agent_timeout_seconds": 30.0,
-                    "agent_max_rows": 100,
-                }
-            )
-            return settings, session
+            return run_settings(), session
         except BaseException:
             admission.release()
             raise
 
-    def run_question(settings, question, on_event=None, stream_text=False, session=None):
+    def run_settings():
+        # RTDP_AGENT_MAX_TURNS may raise the demo's 4-turn default, up to 10.
+        turns = (
+            backend.settings.agent_max_turns
+            if "agent_max_turns" in backend.settings.model_fields_set
+            else 4
+        )
+        return backend.settings.model_copy(
+            update={
+                "agent_max_turns": max(1, min(turns, 10)),
+                "agent_max_tool_calls": 8,
+                "agent_timeout_seconds": 30.0,
+                "agent_max_rows": 100,
+            }
+        )
+
+    def run_question(
+        settings, question, on_event=None, stream_text=False, session=None, resume=None
+    ):
         """Run one question. Returns ``(output, None)`` or ``(None, (status, code, message))``.
 
         ``on_event`` receives sanitized events; ``_ClientGone`` raised by it propagates.
@@ -772,20 +892,34 @@ def create_demo_app(backend: Backend, *, answer=None, clock=time.monotonic) -> F
                         checkpointer=session.saver,
                         thread_id=session.thread_id,
                         history_questions=HISTORY_QUESTIONS,
+                        gated_tools=[(REFRESH_TOOL_DEFINITION, force_refresh)],
                     )
+                if resume is not None:
+                    extra["resume"] = resume
                 try:
                     result = execute(settings, question, client=backend, on_event=collect, **extra)
                 except BaseException:
                     if session is not None:
                         session.reset()  # an aborted run may leave half a tool exchange
                     raise
-                if session is not None:
+                if session is not None and result.approvals:
+                    session.pending = {
+                        "id": secrets.token_urlsafe(16),
+                        "interrupts": [item["id"] for item in result.approvals],
+                        "question": question,
+                        "created": clock(),
+                    }
+                elif session is not None:
                     if (result.error or "").startswith("model refused"):
                         session.reset()
                     else:
                         session.compact()
                 trace.set_attribute("complete", result.complete)
                 output = browser_value(result)
+                output.pop("approvals", None)
+                output["proposal"] = (
+                    public_proposal(session.pending) if session and session.pending else None
+                )
                 output["tool_events"] = events
                 return sanitize(output), None
             except Exception as exc:
@@ -809,6 +943,36 @@ def create_demo_app(backend: Backend, *, answer=None, clock=time.monotonic) -> F
             fail(*failure, headers=headers)
         if headers:
             response.headers.update(headers)
+        return output
+
+    @app.post("/demo/ask/decision")
+    def decide(request: Request, body: Decision, response: Response):
+        authorize(request)
+        if answer is None and not model_configured():
+            fail(503, "unconfigured", "Agent model is not configured.")
+        if not admission.acquire(blocking=False):
+            fail(429, "busy", "The agent is busy. Try again shortly.")
+        try:
+            while recent_runs and clock() - recent_runs[0] >= 3600:
+                recent_runs.popleft()
+            if len(recent_runs) >= 60:
+                fail(429, "quota", "The demo hourly request budget is exhausted.")
+            session, proposal = sessions.claim(
+                request.headers.get("x-demo-session") or "", body.proposal_id
+            )
+            recent_runs.append(clock())
+            last_started[0] = clock()
+            first, *rest = proposal["interrupts"]
+            resume = {first: {"type": body.decision}, **{i: {"type": "reject"} for i in rest}}
+            output, failure = run_question(
+                run_settings(), proposal["question"], session=session, resume=resume
+            )
+        finally:
+            admission.release()
+        headers = {SESSION_HEADER: session.id}
+        if failure is not None:
+            fail(*failure, headers=headers)
+        response.headers.update(headers)
         return output
 
     try:  # fastapi.sse needs FastAPI >= 0.135; older installs keep /demo/ask and skip streaming
@@ -843,6 +1007,8 @@ def create_demo_app(backend: Backend, *, answer=None, clock=time.monotonic) -> F
                     session=session,
                 )
                 if failure is None:
+                    if output["proposal"]:
+                        send(("proposal", output["proposal"]))
                     send(("done", output))
                 else:
                     send(("error", {"detail": {"code": failure[1], "message": failure[2]}}))

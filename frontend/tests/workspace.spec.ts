@@ -171,3 +171,62 @@ test("the tab keeps a server conversation id, sends it back, and can start over"
     await expect.poll(() => sent.length).toBe(5);
     expect(sent[4]).toBe("new");
 });
+
+const proposal = { id: "p-1", action: "refresh_map", description: "Refresh the map from the live source." };
+const decided = { ...doneBody, answer: "Map refreshed.", proposal: null };
+
+test("a proposal card gates asking; approve sends one decision and re-fetches the map", async ({ page }) => {
+    let maps = 0, mapsAtDecision = -1; const decisions: unknown[] = [];
+    await page.route("**/api/map", route => { maps++; return route.fulfill({ json: { snapshot_id: "6939771386946905263", mode: "synthetic", partial: false, window: { start: "2026-10-29T12:00:00Z", end: "2026-10-29T12:15:00Z" }, observations: [observation] } }); });
+    await streamed(page, sse("proposal", proposal) + sse("done", { ...doneBody, complete: false, answer: "Waiting for approval.", proposal }));
+    await page.route("**/api/ask/decision", async route => { decisions.push(route.request().postDataJSON()); mapsAtDecision = maps; await new Promise(r => setTimeout(r, 300)); return route.fulfill({ headers: { "x-demo-session": "srv-d" }, json: decided }); });
+    await page.goto("/");
+    await expect.poll(() => maps).toBe(1);
+    await page.getByRole("button", { name: "Ask agent" }).click();
+    await expect(page.getByRole("heading", { name: "Proposed action" })).toBeVisible();
+    await expect(page.getByText("Refresh the map from the live source.")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Ask agent" })).toBeDisabled();
+    await expect(page.locator("#connection")).toHaveText("Approve or reject the proposed action first.");
+    await page.getByRole("button", { name: "Approve" }).dblclick();
+    await expect(page.getByText("Map refreshed.")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Proposed action" })).toHaveCount(0);
+    expect(decisions).toEqual([{ proposal_id: "p-1", decision: "approve" }]);
+    await expect.poll(() => maps).toBeGreaterThan(mapsAtDecision);
+    expect(await page.evaluate(() => sessionStorage.getItem("rtdp-demo-session"))).toBe("srv-d");
+});
+
+for (const [status, spent] of [[502, true], [429, false]] as const) test(`a ${status} decision ${spent ? "clears" : "keeps"} the proposal card and shows the error`, async ({ page }) => {
+    await streamed(page, sse("done", { ...doneBody, complete: false, answer: "Waiting for approval.", proposal }));
+    await page.route("**/api/ask/decision", route => route.fulfill({ status, json: { detail: { code: "failed", message: "The decision failed." } } }));
+    await page.goto("/");
+    await page.getByRole("button", { name: "Ask agent" }).click();
+    await page.getByRole("button", { name: "Approve" }).click();
+    await expect(page.locator('.error[role="alert"]')).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Proposed action" })).toHaveCount(spent ? 0 : 1);
+    if (!spent) await expect(page.getByRole("button", { name: "Approve" })).toBeEnabled();
+});
+
+test("reject sends the decision without an extra map request",async ({ page }) => {
+    let maps = 0; const decisions: unknown[] = [];
+    await page.route("**/api/map", route => { maps++; return route.fulfill({ json: { snapshot_id: "6939771386946905263", mode: "synthetic", partial: false, window: { start: "2026-10-29T12:00:00Z", end: "2026-10-29T12:15:00Z" }, observations: [observation] } }); });
+    await streamed(page, sse("done", { ...doneBody, complete: false, answer: "Waiting for approval.", proposal }));
+    await page.route("**/api/ask/decision", route => { decisions.push(route.request().postDataJSON()); return route.fulfill({ json: { ...decided, answer: "Nothing was changed." } }); });
+    await page.goto("/");
+    await expect.poll(() => maps).toBe(1);
+    await page.getByRole("button", { name: "Ask agent" }).click();
+    await page.getByRole("button", { name: "Reject" }).click();
+    await expect(page.getByText("Nothing was changed.")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Proposed action" })).toHaveCount(0);
+    expect(decisions).toEqual([{ proposal_id: "p-1", decision: "reject" }]);
+    expect(maps).toBe(1);
+});
+
+test("a decision_pending 409 re-renders the card and keeps the session", async ({ page }) => {
+    await page.route("**/api/ask", route => route.fulfill({ status: 409, headers: { "x-demo-session": "srv-keep" }, json: { detail: { code: "decision_pending", message: "Approve or reject the proposed action first.", proposal } } }));
+    await page.goto("/");
+    await page.evaluate(() => sessionStorage.setItem("rtdp-demo-session", "srv-keep"));
+    await page.getByRole("button", { name: "Ask agent" }).click();
+    await expect(page.getByRole("heading", { name: "Proposed action" })).toBeVisible();
+    await expect(page.locator('.error[role="alert"]')).toContainText("Approve or reject");
+    expect(await page.evaluate(() => sessionStorage.getItem("rtdp-demo-session"))).toBe("srv-keep");
+});

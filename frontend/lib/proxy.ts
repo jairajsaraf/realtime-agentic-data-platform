@@ -6,15 +6,25 @@ const messages: Record<number, string> = {
   504: "The request timed out. It has not been retried.",
   409: "This conversation reached its question limit. Start a new conversation.",
 };
+const PROPOSAL_ID = /^[A-Za-z0-9_-]{1,64}$/;
 export const SESSION_ID = /^[A-Za-z0-9_-]{1,128}$/;
 // The proxy never invents ids: it only echoes a well-formed id the backend issued.
 const sessionHeaders = (upstream: Response): Record<string, string> => { const id = upstream.headers.get("x-demo-session"); return id && SESSION_ID.test(id) ? { "X-Demo-Session": id } : {}; };
 
-export function problem(status: number, message = messages[status] ?? "The request could not be completed.", extra: Record<string, string> = {}) {
-  return Response.json({ detail: { code: String(status), message } }, {
+export function problem(status: number, message = messages[status] ?? "The request could not be completed.", extra: Record<string, string> = {}, detail: Record<string, unknown> = {}) {
+  return Response.json({ detail: { code: String(status), message, ...detail } }, {
     status,
     headers: { "Cache-Control": "no-store", ...extra },
   });
+}
+
+// Same-origin check shared by the POST routes: the 403 problem, or null when the request comes from the workspace.
+export function originProblem(request: Request) {
+  const origin = request.headers.get("origin");
+  const configuredOrigin = process.env.RTDP_WORKSPACE_ORIGIN?.trim().replace(/\/+$/, "");
+  if (!configuredOrigin && process.env.NODE_ENV === "production") return problem(403, "This request must originate from the workspace.");
+  const expectedOrigin = configuredOrigin || `${new URL(request.url).protocol}//${request.headers.get("host") ?? new URL(request.url).host}`;
+  return !origin || origin !== expectedOrigin ? problem(403, "This request must originate from the workspace.") : null;
 }
 
 export async function boundedText(response: Response | Request, limit: number) {
@@ -52,7 +62,7 @@ function config(): { base: URL; token: string } | Response {
   return { base, token };
 }
 
-function call({ base, token }: { base: URL; token: string }, path: string, body: { question: string } | undefined, accept: string, session?: string) {
+function call({ base, token }: { base: URL; token: string }, path: string, body: Record<string, string> | undefined, accept: string, session?: string) {
   return fetch(new URL(`/demo/${path}`, base), {
     method: body ? "POST" : "GET",
     headers: {
@@ -78,12 +88,20 @@ async function failure(upstream: Response) {
     invalid_question: "Enter a question of at most 2,000 characters.",
     timeout: "The model request timed out.",
     conversation_full: messages[409],
+    decision_pending: "Approve or reject the proposed action first.",
+    proposal_not_found: "This proposal is unknown or has expired.",
+    proposal_decided: "This proposal was already decided.",
+    proposal_expired: "This proposal expired. Ask again.",
   };
   try {
     const body = JSON.parse(await boundedText(upstream, 16000));
-    if (Object.hasOwn(safeErrors, body.detail?.code)) return problem(upstream.status, safeErrors[body.detail.code], sessionHeaders(upstream));
+    const code = body.detail?.code, p = body.detail?.proposal;
+    if (Object.hasOwn(safeErrors, code)) {
+      const ok = code === "decision_pending" && p && typeof p.id === "string" && PROPOSAL_ID.test(p.id) && p.action === "refresh_map" && typeof p.description === "string" && p.description.length <= 500;
+      return problem(upstream.status, safeErrors[code], sessionHeaders(upstream), { code, ...(ok ? { proposal: { id: p.id, action: p.action, description: p.description } } : {}) });
+    }
   } catch { /* Gateway responses may not be JSON. */ }
-  return problem([401, 409, 429, 503, 502, 504].includes(upstream.status) ? upstream.status : 502, undefined, sessionHeaders(upstream));
+  return problem([401, 404, 409, 410, 429, 503, 502, 504].includes(upstream.status) ? upstream.status : 502, undefined, sessionHeaders(upstream));
 }
 
 function caught(error: unknown) {
@@ -100,7 +118,7 @@ async function json(upstream: Response) {
   return new Response(text, { headers: { "Content-Type": "application/json", "Cache-Control": "no-store", ...sessionHeaders(upstream) } });
 }
 
-export async function proxy(path: "status" | "map" | "ask", body?: { question: string }, session?: string) {
+export async function proxy(path: "status" | "map" | "ask" | "ask/decision", body?: Record<string, string>, session?: string) {
   const cfg = config();
   if (cfg instanceof Response) return cfg;
   try {

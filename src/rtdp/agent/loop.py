@@ -20,12 +20,13 @@ model's text to ``on_event`` as it is generated.
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
 from typing import TYPE_CHECKING, Any
 
 from langchain.agents import create_agent
 from langchain.agents.middleware import (
     AgentMiddleware,
+    HumanInTheLoopMiddleware,
     ModelCallLimitMiddleware,
     ModelResponse,
     ToolCallLimitMiddleware,
@@ -36,6 +37,7 @@ from langchain_core.callbacks import BaseCallbackHandler
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from langchain_core.messages.tool import tool_call as make_tool_call
 from langchain_core.tools import StructuredTool
+from langgraph.types import Command
 from langsmith import tracing_context
 
 from ..telemetry import model_call_span, record_model_reply
@@ -48,6 +50,7 @@ if TYPE_CHECKING:
 _TOOL_BUDGET_ANSWER = "Stopped: reached the per-question tool-call budget."
 _TURN_BUDGET_ANSWER = "Stopped: reached the tool-call budget before producing a final answer."
 _REFUSAL_ANSWER = "Stopped: the model declined to answer."
+_TOOL_RESULT_FIELDS = {f.name for f in fields(ToolResult)}
 _ALL_TOOLS_KEY = "__all__"  # ToolCallLimitMiddleware's count key when no tool_name filter is set
 
 
@@ -65,6 +68,7 @@ class AgentResult:
     complete: bool = True
     error: str | None = None
     tokens: int | None = None  # summed total_tokens across turns when the endpoint reports usage
+    approvals: list[dict] | None = None  # pending gated-tool approvals; the run is paused
 
     def citation_line(self) -> str:
         """A deterministic 'Sources: ...' line built from the tool results, not the model text."""
@@ -99,6 +103,23 @@ def _as_tool(definition: dict, executor) -> StructuredTool:
     return StructuredTool(
         name=name,
         description=fn.get("description") or name,
+        args_schema=fn.get("parameters") or {"type": "object", "properties": {}},
+        func=call,
+        response_format="content_and_artifact",
+    )
+
+
+def _as_gated_tool(definition: dict, run: Callable[[], ToolResult]) -> StructuredTool:
+    """A gated tool: runs ``run()`` (model arguments ignored) once a person approves the call."""
+    fn = definition["function"]
+
+    def call(**_: Any) -> tuple[str, ToolResult]:
+        result = run()
+        return result.to_content(), result
+
+    return StructuredTool(
+        name=fn["name"],
+        description=fn.get("description") or fn["name"],
         args_schema=fn.get("parameters") or {"type": "object", "properties": {}},
         func=call,
         response_format="content_and_artifact",
@@ -275,6 +296,8 @@ def run_agent(
     checkpointer=None,
     thread_id: str | None = None,
     history_questions: int | None = None,
+    gated_tools: list[tuple[dict, Callable[[], ToolResult]]] | None = None,
+    resume: dict[str, dict] | None = None,
 ) -> AgentResult:
     """Run the tool-calling agent until the model gives a final answer or a budget is spent.
 
@@ -291,11 +314,27 @@ def run_agent(
     the same thread see earlier messages. Budgets, turns, tokens and provenance stay per question.
     ``history_questions`` (when set) limits what the model sees to that many earlier questions,
     each as its question and final answer only; stored state is unchanged.
+
+    ``gated_tools`` (definition + no-arg callable; needs a checkpointer) are tools a person must
+    approve. When the model calls one the run pauses: the result is incomplete and ``approvals``
+    lists the pending interrupts. A later call on the same thread with ``resume`` (interrupt id
+    -> ``{"type": "approve" | "reject"}``) continues it; ``question`` is then ignored and the
+    turn and tool-call budgets are what the paused part of the question left over.
     """
     if checkpointer is not None and thread_id is None:
         raise ValueError("thread_id is required when a checkpointer is given")
     if stream_text and on_event is None:
         raise ValueError("on_event is required when stream_text is set")
+    if (gated_tools or resume is not None) and checkpointer is None:
+        raise ValueError("a checkpointer is required for gated_tools and resume")
+    if resume is not None:
+        saved = checkpointer.get_tuple({"configurable": {"thread_id": thread_id}})
+        messages = saved.checkpoint["channel_values"].get("messages", []) if saved else []
+        start = max((i for i, m in enumerate(messages) if isinstance(m, HumanMessage)), default=0)
+        asked = [m for m in messages[start:] if isinstance(m, AIMessage)]
+        max_turns = max(1, max_turns - len(asked))
+        if max_tool_calls is not None:
+            max_tool_calls = max(0, max_tool_calls - sum(len(m.tool_calls) for m in asked))
     guard = _LoopGuard(executor, max_tool_calls, on_event)
     middleware: list[AgentMiddleware] = [
         guard,  # first, so a spent tool budget is reported ahead of a spent turn budget
@@ -307,9 +346,21 @@ def run_agent(
         middleware.append(
             ToolCallLimitMiddleware(run_limit=max_tool_calls, exit_behavior="continue")
         )
+    all_tools = [_as_tool(definition, executor) for definition in tools]
+    if gated_tools:
+        all_tools += [_as_gated_tool(definition, run) for definition, run in gated_tools]
+        middleware.append(
+            HumanInTheLoopMiddleware(
+                interrupt_on={
+                    d["function"]["name"]: {"allowed_decisions": ["approve", "reject"]}
+                    for d, _ in gated_tools
+                },
+                interrupt_mode="per_call",
+            )
+        )
     agent = create_agent(
         llm,
-        [_as_tool(definition, executor) for definition in tools],
+        all_tools,
         system_prompt=system_prompt,
         middleware=middleware,
         checkpointer=checkpointer,
@@ -325,18 +376,49 @@ def run_agent(
         config["configurable"] = {"thread_id": thread_id}
     # Never ship prompts or tool data to LangSmith, whatever LANGSMITH_* says in the environment.
     with tracing_context(enabled=False):
-        prior = (
-            len(agent.get_state(config).values.get("messages", []))
-            if checkpointer is not None
-            else 0
-        )
-        state = agent.invoke({"messages": [HumanMessage(question)]}, config=config)
+        if resume is not None:
+            pending = {i.id for i in agent.get_state(config).interrupts}
+            if pending != set(resume):
+                raise ValueError("resume ids do not match the pending interrupts")
+            state = agent.invoke(Command(resume=resume), config=config)
+            prior = None
+        else:
+            prior = (
+                len(agent.get_state(config).values.get("messages", []))
+                if checkpointer is not None
+                else 0
+            )
+            state = agent.invoke({"messages": [HumanMessage(question)]}, config=config)
 
-    provenance = [
-        Provenance(message.artifact.endpoint, message.artifact.snapshot_id)
-        for message in state["messages"][prior:]
-        if isinstance(message, ToolMessage) and isinstance(message.artifact, ToolResult)
-    ]
+    messages = state["messages"]
+    if prior is None:  # a resumed run's provenance covers the whole question
+        prior = max((i for i, m in enumerate(messages) if isinstance(m, HumanMessage)), default=0)
+    provenance = []
+    for message in messages[prior:]:
+        if isinstance(message, ToolMessage):
+            art = message.artifact
+            if isinstance(art, dict):  # a checkpoint reload turns the dataclass into a dict
+                art = ToolResult(**art) if art.keys() == _TOOL_RESULT_FIELDS else None
+            if isinstance(art, ToolResult):
+                provenance.append(Provenance(art.endpoint, art.snapshot_id))
+    if state.get("__interrupt__"):
+        return AgentResult(
+            answer="Waiting for approval.",
+            provenance=provenance,
+            turns=guard.turns,
+            complete=False,
+            error=None,
+            tokens=guard.tokens,
+            approvals=[
+                {
+                    "id": i.id,
+                    "name": i.value["name"],
+                    "args": i.value["args"],
+                    "tool_call_id": i.value["tool_call_id"],
+                }
+                for i in state["__interrupt__"]
+            ],
+        )
     if guard.tool_budget_hit:
         return AgentResult(
             answer=_TOOL_BUDGET_ANSWER,

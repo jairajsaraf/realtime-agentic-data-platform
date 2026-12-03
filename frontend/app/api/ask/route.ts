@@ -1,13 +1,8 @@
-import { proxy, proxyStream, problem, boundedText, SESSION_ID } from "../../../lib/proxy";
+import { proxy, proxyStream, problem, boundedText, originProblem, SESSION_ID } from "../../../lib/proxy";
 export const maxDuration = 300;
 export async function POST(request: Request) {
-    const origin = request.headers.get("origin");
-    const configuredOrigin = process.env.RTDP_WORKSPACE_ORIGIN?.trim().replace(/\/+$/, "");
-    if (!configuredOrigin && process.env.NODE_ENV === "production")
-        return problem(403, "This request must originate from the workspace.");
-    const expectedOrigin = configuredOrigin || `${new URL(request.url).protocol}//${request.headers.get("host") ?? new URL(request.url).host}`;
-    if (!origin || origin !== expectedOrigin)
-        return problem(403, "This request must originate from the workspace.");
+    const forbidden = originProblem(request);
+    if (forbidden) return forbidden;
     if (Number(request.headers.get("content-length") ?? 0) > 16000)
         return problem(413, "Question is too large.");
     try {

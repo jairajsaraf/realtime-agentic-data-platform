@@ -41,6 +41,7 @@ class Result:
     tokens: int | None = None
     error: str | None = None
     provenance: list = field(default_factory=lambda: [{"snapshot_id": 9007199254740993}])
+    approvals: list | None = None
 
 
 AUTH = {"Authorization": "Bearer test-only-demo-token"}
@@ -978,3 +979,280 @@ def test_stream_follow_up_on_a_session_sees_the_earlier_question(backend):
     assert parse_sse(stream.text)[-1][0] == "done"
     humans = [m.content for m in llm.calls[-2] if isinstance(m, HumanMessage)]
     assert humans == ["first q", "follow up"]
+
+
+# --- approval gate: propose -> decide -> resume ------------------------------------------------
+
+
+def gated_app(backend, now):
+    pytest.importorskip("langgraph")
+    pytest.importorskip("langchain")
+    from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
+    from langchain_core.messages.tool import tool_call
+
+    from rtdp.agent.llm import ScriptedChatModel
+    from rtdp.agent.runtime import answer_question
+
+    state = {"fail_after_tool": False}
+    counter = itertools.count()
+
+    def respond(messages):
+        question = [m.content for m in messages if isinstance(m, HumanMessage)][-1]
+        if isinstance(messages[-1], ToolMessage):
+            if state["fail_after_tool"]:
+                raise RuntimeError("model down")
+            return AIMessage(content=f"done: {messages[-1].status}")
+        if "refresh" in question:
+            call = tool_call(name="refresh_map", args={}, id=f"r{next(counter)}")
+            return AIMessage(content="", tool_calls=[call])
+        return AIMessage(content=f"answer to {question}")
+
+    llm = ScriptedChatModel(respond)
+    seen = []
+
+    def answer(settings, question, **kw):
+        seen.append(kw)
+        return answer_question(settings, question, llm=llm, **kw)
+
+    app = session_app(backend, answer, now, real=True)
+    return app, llm, state, seen
+
+
+def post_q(client, now, sid, question="refresh the map", path="/demo/ask"):
+    now[0] += 11
+    return client.post(path, headers={**AUTH, "X-Demo-Session": sid}, json={"question": question})
+
+
+def decide(client, sid, proposal_id, decision="approve", headers=True):
+    sent = {**AUTH, "X-Demo-Session": sid} if headers else AUTH
+    return client.post(
+        "/demo/ask/decision", headers=sent, json={"proposal_id": proposal_id, "decision": decision}
+    )
+
+
+def closure_cell(app, path, name):
+    endpoint = next(r.endpoint for r in app.routes if getattr(r, "path", "") == path)
+    cells = dict(zip(endpoint.__code__.co_freevars, endpoint.__closure__, strict=True))
+    return cells[name].cell_contents
+
+
+def meta_reads(call):
+    return sum(1 for c in call.call_args_list if c.args[:1] == ("/meta",))
+
+
+def propose(client, now, sid="new", app=None):
+    """Ask for a refresh; returns (session id, proposal)."""
+    paused = post_q(client, now, sid)
+    assert paused.status_code == 200
+    body = paused.json()
+    assert body["complete"] is False and body["proposal"]
+    return paused.headers["x-demo-session"], body["proposal"]
+
+
+def test_no_session_means_no_gated_tools(backend):
+    for path in ("/demo/ask", "/demo/ask/stream"):
+        seen = []
+        with TestClient(session_app(backend, streaming_answer(seen))) as client:
+            assert client.post(path, headers=AUTH, json={"question": "q"}).status_code == 200
+        assert "gated_tools" not in seen[0] and "resume" not in seen[0]
+
+
+def test_session_run_proposes_and_blocks_further_questions(backend):
+    now = [0.0]
+    app, _, _, _ = gated_app(backend, now)
+    quota = closure_cell(app, "/demo/ask/decision", "recent_runs")
+    with TestClient(app) as client:
+        sid, proposal = propose(client, now)
+        assert set(proposal) == {"id", "action", "description"}
+        assert proposal["action"] == "refresh_map"
+        session = app.state.sessions._sessions[sid]
+        count, used = session.questions, len(quota)
+        blocked = post_q(client, now, sid, "next question")
+        detail = blocked.json()["detail"]
+        assert blocked.status_code == 409 and detail["code"] == "decision_pending"
+        assert detail["proposal"] == proposal
+        assert session.questions == count and len(quota) == used
+        raw = post_q(client, now, "new").text
+    assert "approvals" not in raw
+
+
+def test_approve_rebuilds_the_map_once_and_replay_is_rejected(backend):
+    now = [0.0]
+    app, _, _, _ = gated_app(backend, now)
+    with TestClient(app) as client:
+        sid, proposal = propose(client, now)
+        with patch.object(backend, "call", wraps=backend.call) as call:
+            done = decide(client, sid, proposal["id"])
+            assert meta_reads(call) == 1
+            replay = decide(client, sid, proposal["id"])
+            assert meta_reads(call) == 1
+        body = done.json()
+        assert done.status_code == 200 and done.headers["x-demo-session"] == sid
+        assert body["complete"] is True and body["proposal"] is None
+        assert "approvals" not in body and "demo:refresh_map" in str(body["provenance"])
+        assert replay.status_code == 409 and replay.json()["detail"]["code"] == "proposal_decided"
+        assert app.state.sessions._sessions[sid].pending is None
+        cached = closure_cell(app, "/demo/map", "cached")
+        assert cached[0] is not None and cached[1] == now[0]
+        assert post_q(client, now, sid, "plain").status_code == 200
+
+
+def test_concurrent_double_decision_rebuilds_once(backend):
+    now = [0.0]
+    app, _, _, _ = gated_app(backend, now)
+    with TestClient(app) as client:
+        sid, proposal = propose(client, now)
+    codes, barrier = [], threading.Barrier(2)
+
+    def attempt():
+        with TestClient(app) as other:
+            barrier.wait()
+            codes.append(decide(other, sid, proposal["id"]).status_code)
+
+    with patch.object(backend, "call", wraps=backend.call) as call:
+        threads = [threading.Thread(target=attempt) for _ in range(2)]
+        [t.start() for t in threads]
+        [t.join() for t in threads]
+        assert meta_reads(call) == 1
+    assert sorted(codes)[0] == 200 and sorted(codes)[1] in (409, 429)
+
+
+def test_reject_rebuilds_nothing_and_still_completes(backend):
+    now = [0.0]
+    app, _, _, _ = gated_app(backend, now)
+    with TestClient(app) as client:
+        sid, proposal = propose(client, now)
+        with patch.object(backend, "call", wraps=backend.call) as call:
+            done = decide(client, sid, proposal["id"], "reject")
+            replay = decide(client, sid, proposal["id"], "reject")
+            assert meta_reads(call) == 0
+    assert done.status_code == 200 and done.json()["complete"] is True
+    assert done.json()["answer"] == "done: error"
+    assert replay.status_code == 409
+
+
+def test_unknown_or_foreign_proposals_are_404_and_bad_bodies_422(backend):
+    now = [0.0]
+    app, _, _, _ = gated_app(backend, now)
+    with TestClient(app) as client:
+        sid, proposal = propose(client, now)
+        other = post_q(client, now, "new", "plain").headers["x-demo-session"]
+        for case in (
+            decide(client, sid, "unknown-id"),
+            decide(client, other, proposal["id"]),
+            decide(client, sid, proposal["id"], headers=False),
+            decide(client, "no-such-session", proposal["id"]),
+        ):
+            assert case.status_code == 404
+            assert case.json()["detail"]["code"] == "proposal_not_found"
+        assert decide(client, sid, "bad id!").status_code == 422
+        assert decide(client, sid, proposal["id"], "maybe").status_code == 422
+        assert decide(client, sid, proposal["id"]).status_code == 200  # still decidable
+
+
+def test_proposal_expires_after_five_minutes(backend):
+    now = [0.0]
+    app, _, _, _ = gated_app(backend, now)
+    with TestClient(app) as client:
+        sid, proposal = propose(client, now)
+        now[0] += space.PROPOSAL_TTL_SECONDS
+        late = decide(client, sid, proposal["id"])
+        assert late.status_code == 410 and late.json()["detail"]["code"] == "proposal_expired"
+        assert decide(client, sid, proposal["id"]).status_code == 410
+        assert post_q(client, now, sid, "plain").status_code == 200
+
+
+def test_new_question_after_the_proposal_expired_starts_clean(backend):
+    now = [0.0]
+    app, llm, _, _ = gated_app(backend, now)
+    from langchain_core.messages import HumanMessage
+
+    with TestClient(app) as client:
+        sid, proposal = propose(client, now)
+        now[0] += space.PROPOSAL_TTL_SECONDS
+        fresh = post_q(client, now, sid, "plain")
+        assert fresh.status_code == 200 and fresh.json()["proposal"] is None
+        assert [m.content for m in llm.calls[-1] if isinstance(m, HumanMessage)] == ["plain"]
+        late = decide(client, sid, proposal["id"])
+        assert late.status_code == 410
+
+
+def test_idle_session_expiry_makes_the_proposal_unknown(backend):
+    now = [0.0]
+    app, _, _, _ = gated_app(backend, now)
+    with TestClient(app) as client:
+        sid, proposal = propose(client, now)
+        now[0] += space.SESSION_TTL_SECONDS
+        assert decide(client, sid, proposal["id"]).status_code == 404
+
+
+def test_busy_decision_keeps_the_proposal_and_counts_once_in_the_quota(backend):
+    now = [0.0]
+    app, _, _, _ = gated_app(backend, now)
+    admission = closure_cell(app, "/demo/ask/decision", "admission")
+    quota = closure_cell(app, "/demo/ask/decision", "recent_runs")
+    with TestClient(app) as client:
+        sid, proposal = propose(client, now)
+        used = len(quota)
+        with admission:
+            busy = decide(client, sid, proposal["id"])
+        assert busy.status_code == 429 and busy.json()["detail"]["code"] == "busy"
+        assert len(quota) == used
+        assert decide(client, sid, proposal["id"]).status_code == 200
+        assert len(quota) == used + 1
+
+
+def test_a_proposal_on_the_last_question_can_still_be_decided(backend, monkeypatch):
+    monkeypatch.setattr(space, "MAX_SESSION_QUESTIONS", 2)
+    now = [0.0]
+    app, _, _, _ = gated_app(backend, now)
+    with TestClient(app) as client:
+        sid = post_q(client, now, "new", "plain").headers["x-demo-session"]
+        _, proposal = propose(client, now, sid)
+        assert decide(client, sid, proposal["id"]).status_code == 200
+        full = post_q(client, now, sid, "plain")
+    assert full.status_code == 409 and full.json()["detail"]["code"] == "conversation_full"
+
+
+def test_pause_keeps_the_checkpoint_and_the_resumed_run_is_compacted(backend):
+    now = [0.0]
+    app, _, _, _ = gated_app(backend, now)
+    with TestClient(app) as client:
+        sid, proposal = propose(client, now)
+        session = app.state.sessions._sessions[sid]
+        paused = session.saver.get_tuple(
+            {"configurable": {"thread_id": session.thread_id, "checkpoint_ns": ""}}
+        )
+        assert paused.pending_writes  # the interrupt, kept for the resume
+        assert decide(client, sid, proposal["id"]).status_code == 200
+        assert len(list(session.saver.list(None))) == 1
+
+
+def test_stream_emits_the_proposal_before_done_and_json_decides_it(backend):
+    now = [0.0]
+    app, _, _, _ = gated_app(backend, now)
+    with TestClient(app) as client:
+        streamed = post_q(client, now, "new", path="/demo/ask/stream")
+        sid = streamed.headers["x-demo-session"]
+        events = parse_sse(streamed.text)
+        names = [name for name, _ in events]
+        assert names[-2:] == ["proposal", "done"]
+        proposal = events[-2][1]
+        assert events[-1][1]["proposal"] == proposal and "approvals" not in events[-1][1]
+        assert decide(client, sid, proposal["id"]).json()["complete"] is True
+
+
+def test_failed_resume_is_a_502_that_resets_history_and_spends_the_proposal(backend):
+    now = [0.0]
+    app, _, state, _ = gated_app(backend, now)
+    with TestClient(app) as client:
+        sid, proposal = propose(client, now)
+        session = app.state.sessions._sessions[sid]
+        old_saver = session.saver
+        state["fail_after_tool"] = True
+        failed = decide(client, sid, proposal["id"])
+        assert failed.status_code == 502 and failed.headers["x-demo-session"] == sid
+        assert session.saver is not old_saver and session.pending is None
+        assert decide(client, sid, proposal["id"]).status_code == 409
+        state["fail_after_tool"] = False
+        assert post_q(client, now, sid, "plain").status_code == 200  # not decision_pending

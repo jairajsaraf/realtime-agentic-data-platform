@@ -17,6 +17,7 @@ from .loop import AgentResult, run_agent
 from .tools import (
     ApiToolExecutor,
     ToolRegistry,
+    ToolResult,
     build_registry_from_openapi,
     load_openapi,
     static_registry,
@@ -79,6 +80,8 @@ def answer_question(
     checkpointer=None,
     thread_id: str | None = None,
     history_questions: int | None = None,
+    gated_tools: list[tuple[dict, Callable[[], ToolResult]]] | None = None,
+    resume: dict[str, dict] | None = None,
 ) -> AgentResult:
     """Answer one question end-to-end. Injectable ``llm``/``client`` keep this offline-testable."""
     own_client = client is None
@@ -106,6 +109,8 @@ def answer_question(
             checkpointer=checkpointer,
             thread_id=thread_id,
             history_questions=history_questions,
+            gated_tools=gated_tools,
+            resume=resume,
         )
     finally:
         if own_client:

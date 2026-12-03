@@ -1049,3 +1049,183 @@ def test_history_window_with_fewer_earlier_answers_than_window_keeps_them_all():
         _ask(saver, "t", f"Q{n}", llm, history_questions=3)
         humans = [m.content for m in llm.calls[n - 1] if isinstance(m, HumanMessage)]
         assert humans == [f"Q{j}" for j in range(max(1, n - 3), n + 1)]
+
+
+# --- gated tools: human approval pause/resume --------------------------------------------------
+
+GATED = {
+    "type": "function",
+    "function": {
+        "name": "refresh",
+        "description": "Propose a refresh.",
+        "parameters": {"type": "object", "properties": {}},
+    },
+}
+_FLIGHTS = ToolResult("flights", "GET /flights", {}, ok=True, snapshot_id=1, data={})
+_APPROVE = {"type": "approve"}
+_REJECT = {"type": "reject"}
+
+
+class _Gate:
+    def __init__(self) -> None:
+        self.calls = 0
+
+    def __call__(self) -> ToolResult:
+        self.calls += 1
+        return ToolResult("refresh", "demo:refresh", {}, ok=True, snapshot_id=5, data={})
+
+
+def _segment(llm, executor, gate, saver, question="refresh it", **kw):
+    """One run_agent call = one freshly compiled agent on the shared saver and thread."""
+    return _run(
+        question,
+        llm,
+        executor,
+        checkpointer=saver,
+        thread_id="t",
+        gated_tools=[(GATED, gate)],
+        **kw,
+    )
+
+
+def _resume_with(result, decision):
+    return {a["id"]: decision for a in result.approvals}
+
+
+def test_gated_call_pauses_without_running_the_tool():
+    llm = ScriptedChatModel([_calls(("g1", "refresh", {}))])
+    gate = _Gate()
+    result = _segment(llm, _FakeExecutor({}), gate, InMemorySaver())
+    assert result.complete is False and result.error is None
+    assert result.answer == "Waiting for approval."
+    assert [(a["name"], a["tool_call_id"]) for a in result.approvals] == [("refresh", "g1")]
+    assert gate.calls == 0
+
+
+def test_approve_runs_the_tool_once_and_cites_it():
+    llm = ScriptedChatModel([_calls(("g1", "refresh", {})), AIMessage(content="Refreshed.")])
+    gate, saver = _Gate(), InMemorySaver()
+    paused = _segment(llm, _FakeExecutor({}), gate, saver)
+    result = _segment(llm, _FakeExecutor({}), gate, saver, resume=_resume_with(paused, _APPROVE))
+    assert result.complete is True and result.approvals is None
+    assert result.answer == "Refreshed." and gate.calls == 1
+    assert [p.endpoint for p in result.provenance] == ["demo:refresh"]
+
+
+def test_reject_runs_nothing_and_the_model_sees_the_rejection():
+    llm = ScriptedChatModel([_calls(("g1", "refresh", {})), AIMessage(content="Okay, not done.")])
+    gate, saver = _Gate(), InMemorySaver()
+    paused = _segment(llm, _FakeExecutor({}), gate, saver)
+    result = _segment(llm, _FakeExecutor({}), gate, saver, resume=_resume_with(paused, _REJECT))
+    assert result.complete is True and gate.calls == 0
+    tool_messages = [m for m in llm.calls[-1] if isinstance(m, ToolMessage)]
+    assert [m.tool_call_id for m in tool_messages] == ["g1"]
+    assert tool_messages[0].status == "error"
+
+
+def test_ungated_sibling_call_runs_once_across_pause_and_resume():
+    llm = ScriptedChatModel(
+        [
+            _calls(("f1", "flights", {}), ("g1", "refresh", {})),
+            AIMessage(content="Done."),
+        ]
+    )
+    executor, gate, saver = _FakeExecutor({"flights": _FLIGHTS}), _Gate(), InMemorySaver()
+    paused = _segment(llm, executor, gate, saver)
+    result = _segment(llm, executor, gate, saver, resume=_resume_with(paused, _APPROVE))
+    assert result.complete is True and gate.calls == 1
+    assert [name for name, _ in executor.calls] == ["flights"]
+    # the sibling's artifact is reloaded from the checkpoint as a dict, so this guards that path
+    assert [p.endpoint for p in result.provenance] == ["GET /flights", "demo:refresh"]
+
+
+def test_two_gated_calls_in_one_turn_run_at_most_once():
+    llm = ScriptedChatModel(
+        [_calls(("g1", "refresh", {}), ("g2", "refresh", {})), AIMessage(content="Done.")]
+    )
+    gate, saver = _Gate(), InMemorySaver()
+    result = _segment(llm, _FakeExecutor({}), gate, saver)
+    ids = [a["id"] for a in result.approvals]
+    resume = {ids[0]: _APPROVE, **{i: _REJECT for i in ids[1:]}}
+    result = _segment(llm, _FakeExecutor({}), gate, saver, resume=resume)
+    while result.approvals:  # a second interrupt may surface after the first decision
+        result = _segment(llm, _FakeExecutor({}), gate, saver, resume=_resume_with(result, _REJECT))
+    assert gate.calls == 1 and result.complete is True
+    messages = saver.get_tuple({"configurable": {"thread_id": "t"}}).checkpoint["channel_values"][
+        "messages"
+    ]
+    answered = {m.tool_call_id for m in messages if isinstance(m, ToolMessage)}
+    assert answered == {"g1", "g2"}
+
+
+def test_resume_with_wrong_ids_or_on_a_finished_thread_raises():
+    llm = ScriptedChatModel([_calls(("g1", "refresh", {})), AIMessage(content="Done.")])
+    gate, saver = _Gate(), InMemorySaver()
+    paused = _segment(llm, _FakeExecutor({}), gate, saver)
+    with pytest.raises(ValueError, match="pending"):
+        _segment(llm, _FakeExecutor({}), gate, saver, resume={"stale": _APPROVE})
+    assert gate.calls == 0
+    resume = _resume_with(paused, _APPROVE)
+    _segment(llm, _FakeExecutor({}), gate, saver, resume=resume)
+    with pytest.raises(ValueError, match="pending"):
+        _segment(llm, _FakeExecutor({}), gate, saver, resume=resume)
+    assert gate.calls == 1
+
+
+def test_gated_tools_and_resume_require_a_checkpointer():
+    llm = ScriptedChatModel([])
+    with pytest.raises(ValueError, match="checkpointer"):
+        _run("q", llm, _FakeExecutor({}), gated_tools=[(GATED, _Gate())])
+    with pytest.raises(ValueError, match="checkpointer"):
+        _run("q", llm, _FakeExecutor({}), resume={"x": _APPROVE})
+
+
+def test_resume_gets_only_the_turns_the_pause_left_over():
+    llm = ScriptedChatModel(
+        [
+            _calls(("f1", "flights", {})),
+            _calls(("f2", "flights", {})),
+            _calls(("g1", "refresh", {})),
+            AIMessage(content="Done."),
+        ]
+    )
+    executor, gate, saver = _FakeExecutor({"flights": _FLIGHTS}), _Gate(), InMemorySaver()
+    paused = _segment(llm, executor, gate, saver, max_turns=3)
+    assert paused.turns == 3 and paused.approvals
+    result = _segment(
+        llm, executor, gate, saver, max_turns=3, resume=_resume_with(paused, _APPROVE)
+    )
+    assert result.complete is True and result.answer == "Done." and result.turns == 1
+    assert [p.endpoint for p in result.provenance] == [
+        "GET /flights",
+        "GET /flights",
+        "demo:refresh",
+    ]
+
+
+def test_resume_gets_only_the_tool_calls_the_pause_left_over():
+    llm = ScriptedChatModel(
+        [
+            _calls(("f1", "flights", {})),
+            _calls(("g1", "refresh", {})),
+            _calls(("f2", "flights", {})),
+            AIMessage(content="never reached"),
+        ]
+    )
+    executor, gate, saver = _FakeExecutor({"flights": _FLIGHTS}), _Gate(), InMemorySaver()
+    paused = _segment(llm, executor, gate, saver, max_tool_calls=2)
+    result = _segment(
+        llm, executor, gate, saver, max_tool_calls=2, resume=_resume_with(paused, _APPROVE)
+    )
+    assert result.complete is False and result.error == "max_tool_calls exhausted"
+    assert gate.calls == 1 and [name for name, _ in executor.calls] == ["flights"]
+
+
+def test_without_gated_tools_a_refresh_call_goes_to_the_unknown_tool_path():
+    llm = ScriptedChatModel([_calls(("g1", "refresh_map", {})), AIMessage(content="Cannot.")])
+    executor = _FakeExecutor(
+        {"refresh_map": ToolResult("refresh_map", "unknown:refresh_map", {}, False)}
+    )
+    result = _run("refresh", llm, executor, checkpointer=InMemorySaver(), thread_id="t")
+    assert result.complete is True and result.approvals is None
+    assert executor.calls == [("refresh_map", {})]

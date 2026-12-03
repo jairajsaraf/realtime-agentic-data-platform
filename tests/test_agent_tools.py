@@ -1239,6 +1239,64 @@ def test_docs_search_real_repo_docs():
     assert any(h["file"].startswith("docs/adr/") for h in adr)
 
 
+def test_wheel_build_hook_ships_the_docs_allowlist(monkeypatch):
+    import importlib.util
+    import sys
+    import tomllib
+    import types
+    from pathlib import Path
+
+    repo = Path(__file__).resolve().parents[1]
+    wheel = tomllib.loads((repo / "pyproject.toml").read_text("utf-8"))["tool"]["hatch"]["build"][
+        "targets"
+    ]["wheel"]
+    assert wheel["packages"] == ["src/rtdp"]
+    assert wheel["hooks"]["custom"]["path"] == "src/hatch_build.py"
+
+    class _Base:
+        pass
+
+    name = "hatchling.builders.hooks.plugin.interface"
+    parts = name.split(".")
+    for i in range(1, len(parts)):
+        monkeypatch.setitem(sys.modules, ".".join(parts[:i]), types.ModuleType(".".join(parts[:i])))
+    stub = types.ModuleType(name)
+    stub.BuildHookInterface = _Base
+    monkeypatch.setitem(sys.modules, name, stub)
+    spec = importlib.util.spec_from_file_location("_hatch_build", repo / "src" / "hatch_build.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+
+    hook = module.DocsBuildHook.__new__(module.DocsBuildHook)
+    hook.root = str(repo)
+    data = {"force_include": {}}
+    hook.initialize("standard", data)
+    assert data["force_include"] == {
+        str(p): f"rtdp/agent/_docs/{rel}" for rel, p in docs.allowed_paths(repo)
+    }
+    assert len(data["force_include"]) == len(docs.DOC_FILES) + len(
+        list((repo / "docs" / "adr").glob("*.md"))
+    )
+    data2 = {"force_include": {}}
+    hook.initialize("editable", data2)
+    assert data2["force_include"] == {}
+
+
+def test_default_root_falls_back_to_packaged_docs(tmp_path, monkeypatch):
+    import shutil
+
+    agent = tmp_path / "site-packages" / "rtdp" / "agent"
+    fake = _write(agent, "docs.py", "")
+    packaged = agent / "_docs"
+    _write(packaged, "README.md", "# Packaged\n\nzzpackaged marker\n")
+    _write(packaged, "docs/adr/0001-a.md")
+    monkeypatch.setattr(docs, "__file__", str(fake))
+    assert docs.default_root() == packaged
+    assert docs.search("zzpackaged", root=docs.default_root())["results"][0]["file"] == "README.md"
+    shutil.rmtree(packaged)
+    assert docs.default_root() is None
+
+
 def test_docs_tool_is_default_on_and_excludable_in_both_registries():
     assert DOCS_TOOL_NAME not in static_registry(include_docs=False)
     assert DOCS_TOOL_NAME not in build_registry_from_openapi(OPENAPI, include_docs=False)

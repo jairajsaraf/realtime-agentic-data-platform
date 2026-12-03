@@ -30,11 +30,12 @@ class DocsUnavailable(RuntimeError):
 
 
 def default_root() -> Path | None:
-    """The repo root in a source checkout, else None (wheel installs ship no docs)."""
+    """The repo root in a source checkout, else the docs packaged with the wheel, else None."""
     here = Path(__file__).resolve()
     if here.parents[2].name == "src" and (here.parents[3] / "pyproject.toml").is_file():
         return here.parents[3]
-    return None
+    packaged = Path(__file__).with_name("_docs")
+    return packaged if packaged.is_dir() else None
 
 
 def is_allowed(root: Path, rel: str) -> bool:
@@ -97,9 +98,7 @@ def available(root: Path | None = None) -> bool:
 def search(query: str, limit: int = 5, root: Path | None = None) -> dict:
     rows = _rows(root)
     if not rows:
-        raise DocsUnavailable(
-            "tracked docs are not available in this install (only a repo checkout ships them)"
-        )
+        raise DocsUnavailable("tracked docs are not available in this install")
     q = query[:500]
     tokens = re.findall(r"\w+", q)[:32]
     if not tokens:

@@ -480,6 +480,50 @@ def test_stream_real_agent_run_matches_ask(backend):
     assert all(p["snapshot_id"] is None or isinstance(p["snapshot_id"], str) for p in provenance)
 
 
+def test_stream_real_agent_run_calls_search_docs(backend, monkeypatch):
+    pytest.importorskip("langchain", reason="requires the optional [agent] extra")
+    from langchain_core.messages import AIMessage
+    from langchain_core.messages.tool import tool_call
+
+    import rtdp.agent.runtime as runtime
+    from rtdp.agent import docs
+    from rtdp.agent.llm import ScriptedChatModel
+
+    names = []
+    original = runtime.build_registry
+
+    def recording(*a, **kw):
+        reg = original(*a, **kw)
+        names.extend(reg.names())
+        return reg
+
+    monkeypatch.setattr(runtime, "build_registry", recording)
+
+    def real(settings, question, **kw):
+        script = [
+            AIMessage(
+                content="",
+                tool_calls=[tool_call(name="search_docs", args={"query": "rollback"}, id="d1")],
+            ),
+            AIMessage(content="See the runbook."),
+        ]
+        return runtime.answer_question(settings, question, llm=ScriptedChatModel(script), **kw)
+
+    with TestClient(stream_app(backend, real)) as client:
+        response = client.post("/demo/ask/stream", headers=AUTH, json={"question": "rollback"})
+    events = parse_sse(response.text)
+    kinds = [name for name, _ in events]
+    assert "search_docs" in names
+    i = kinds.index("tool_call")
+    assert events[i][1]["name"] == "search_docs"
+    result = events[i + 1][1]
+    assert kinds[i + 1] == "tool_result" and result["ok"] is True
+    allowed = {rel for rel, _ in docs.allowed_paths(docs.default_root())}
+    hits = result["data"]["results"]
+    assert hits and all(h["file"] in allowed for h in hits)
+    assert any(p["endpoint"] == "agent:search_docs" for p in events[-1][1]["provenance"])
+
+
 def test_stream_route_absent_without_fastapi_sse(backend, monkeypatch):
     monkeypatch.setitem(sys.modules, "fastapi.sse", None)
     app = space.create_demo_app(backend, answer=lambda *a, **kw: Result())

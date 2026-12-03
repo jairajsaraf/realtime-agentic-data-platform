@@ -162,8 +162,10 @@ def _check_systemic(cases: list[dict]) -> None:
     statuses = {a.get("exception_status") for a in first}
     status = next(iter(statuses))
     if len(statuses) == 1 and status is not None and 400 <= status < 500:
-        raise AbortRun(f"systemic endpoint error: the first {SYSTEMIC_ATTEMPTS} attempts all "
-                       f"failed with HTTP {status}")
+        raise AbortRun(
+            f"systemic endpoint error: the first {SYSTEMIC_ATTEMPTS} attempts all "
+            f"failed with HTTP {status}"
+        )
 
 
 def _short(exc: BaseException) -> str:
@@ -183,17 +185,27 @@ def run_case(question: str, *, settings, llm, executor, tools) -> dict:
     start = time.perf_counter()
     try:
         result = run_agent(
-            question, llm=llm, executor=executor, tools=tools,
-            max_turns=settings.agent_max_turns, max_tool_calls=settings.agent_max_tool_calls,
+            question,
+            llm=llm,
+            executor=executor,
+            tools=tools,
+            max_turns=settings.agent_max_turns,
+            max_tool_calls=settings.agent_max_tool_calls,
             on_event=on_event,
         )
     except Exception as exc:  # noqa: BLE001 — every model-side failure is recorded
         if is_abort_error(exc):
             raise AbortRun(_short(exc)) from exc
         return {
-            "answer": "", "provenance": [], "tool_calls": tool_calls, "turns": None,
-            "complete": False, "error": None, "tokens": None,
-            "latency_s": round(time.perf_counter() - start, 3), "exception": _short(exc),
+            "answer": "",
+            "provenance": [],
+            "tool_calls": tool_calls,
+            "turns": None,
+            "complete": False,
+            "error": None,
+            "tokens": None,
+            "latency_s": round(time.perf_counter() - start, 3),
+            "exception": _short(exc),
             "exception_status": _http_status(exc),
         }
     return {
@@ -224,8 +236,12 @@ def run_eval(settings, client, llm, *, truth: dict, k: int, pause_s: float = 0.0
     try:
         for index, case in enumerate(scoring.CASES):
             question = case["question"].format(**truth)
-            entry = {"name": case["name"], "kind": case["kind"], "question": question,
-                     "attempts": []}
+            entry = {
+                "name": case["name"],
+                "kind": case["kind"],
+                "question": question,
+                "attempts": [],
+            }
             cases.append(entry)
             for _ in range(k):
                 entry["attempts"].append(
@@ -282,7 +298,8 @@ def model_listing(settings) -> dict:
     headers = {"Authorization": f"Bearer {key}"} if key else {}
     try:
         resp = httpx.get(
-            f"{settings.agent_base_url.rstrip('/')}/models", headers=headers,
+            f"{settings.agent_base_url.rstrip('/')}/models",
+            headers=headers,
             timeout=settings.agent_timeout_seconds,
         )
         resp.raise_for_status()
@@ -337,19 +354,32 @@ def _evaluate(workdir: Path, args, llm, k: int):
         truth = compute_ground_truth(client)
         mismatches = check_frozen(truth)
         if args.dry_run:
-            print(json.dumps({"preregistration": scoring.PREREGISTRATION,
-                              "ground_truth": truth, "frozen_mismatches": mismatches},
-                             indent=2, default=str))
+            print(
+                json.dumps(
+                    {
+                        "preregistration": scoring.PREREGISTRATION,
+                        "ground_truth": truth,
+                        "frozen_mismatches": mismatches,
+                    },
+                    indent=2,
+                    default=str,
+                )
+            )
             return 0 if not mismatches else 2
         if mismatches:
-            print("Synthetic data does not reproduce the frozen values; aborting before any "
-                  "model call:\n  " + "\n  ".join(mismatches), file=sys.stderr)
+            print(
+                "Synthetic data does not reproduce the frozen values; aborting before any "
+                "model call:\n  " + "\n  ".join(mismatches),
+                file=sys.stderr,
+            )
             return 2
         if llm is None:
             if not settings.agent_base_url or not settings.agent_model:
-                print("Live eval requires RTDP_AGENT_BASE_URL and RTDP_AGENT_MODEL (and "
-                      "RTDP_AGENT_API_KEY if the endpoint needs one). No calls made.",
-                      file=sys.stderr)
+                print(
+                    "Live eval requires RTDP_AGENT_BASE_URL and RTDP_AGENT_MODEL (and "
+                    "RTDP_AGENT_API_KEY if the endpoint needs one). No calls made.",
+                    file=sys.stderr,
+                )
                 return 2
             from rtdp.agent.runtime import build_llm_client
 
@@ -366,15 +396,25 @@ def _evaluate(workdir: Path, args, llm, k: int):
 def main(argv: list[str] | None = None, *, llm=None) -> int:
     parser = argparse.ArgumentParser(description="Preregistered live eval for the Stage D agent")
     parser.add_argument("--report", type=Path, default=DEFAULT_REPORT)
-    parser.add_argument("--dry-run", action="store_true",
-                        help="print the preregistration + ground truth; make no model calls")
-    parser.add_argument("--pause-seconds", type=float, default=0.0,
-                        help="pause between cases (rate-limit pacing; not counted in latency)")
+    parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="print the preregistration + ground truth; make no model calls",
+    )
+    parser.add_argument(
+        "--pause-seconds",
+        type=float,
+        default=0.0,
+        help="pause between cases (rate-limit pacing; not counted in latency)",
+    )
     args = parser.parse_args(argv)
     k = scoring.PREREGISTRATION["k"]
     if not args.dry_run and args.report.exists():
-        print(f"{args.report} already exists; refusing to overwrite a recorded run. Write a new "
-              "run to a new --report path.", file=sys.stderr)
+        print(
+            f"{args.report} already exists; refusing to overwrite a recorded run. Write a new "
+            "run to a new --report path.",
+            file=sys.stderr,
+        )
         return 2
 
     workdir = Path(tempfile.mkdtemp(prefix="rtdp-eval-"))

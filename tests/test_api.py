@@ -30,10 +30,27 @@ def client(file_settings):
 
 
 _STATE_VECTOR_FIELDS = {
-    "icao24", "callsign", "origin_country", "event_time", "time_position", "last_contact",
-    "longitude", "latitude", "baro_altitude", "geo_altitude", "on_ground", "velocity",
-    "true_track", "vertical_rate", "squawk", "spi", "position_source", "category",
-    "ingest_time", "ingest_batch_id", "source_name",
+    "icao24",
+    "callsign",
+    "origin_country",
+    "event_time",
+    "time_position",
+    "last_contact",
+    "longitude",
+    "latitude",
+    "baro_altitude",
+    "geo_altitude",
+    "on_ground",
+    "velocity",
+    "true_track",
+    "vertical_rate",
+    "squawk",
+    "spi",
+    "position_source",
+    "category",
+    "ingest_time",
+    "ingest_batch_id",
+    "source_name",
 }
 
 

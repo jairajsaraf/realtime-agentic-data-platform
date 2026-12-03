@@ -119,9 +119,7 @@ def _stream(settings: Settings, args: argparse.Namespace) -> int:
         source = ContinuousSyntheticSource(fleet_size=args.rows, seed=args.seed)
 
     interval = args.interval if args.interval is not None else settings.stream_interval_seconds
-    max_batches = (
-        args.max_batches if args.max_batches is not None else settings.stream_max_batches
-    )
+    max_batches = args.max_batches if args.max_batches is not None else settings.stream_max_batches
 
     print(
         f"Streaming micro-batches from {source.name} every {interval}s "
@@ -175,7 +173,12 @@ def _maintain(settings: Settings, args: argparse.Namespace) -> int:
 
 # Top-level modules of the optional [agent] extra; an ImportError naming anything else is a bug.
 _AGENT_SDK_MODULES = {
-    "langchain", "langchain_core", "langchain_openai", "langgraph", "langsmith", "openai"
+    "langchain",
+    "langchain_core",
+    "langchain_openai",
+    "langgraph",
+    "langsmith",
+    "openai",
 }
 
 
@@ -213,8 +216,7 @@ def _agent(settings: Settings, args: argparse.Namespace) -> int:
             client.get(f"{base_url}/health")
         except Exception as exc:  # noqa: BLE001 — any transport failure means the API is down
             print(
-                f"Read API not reachable at {base_url}: {exc}\n"
-                "Start it first with `rtdp serve`.",
+                f"Read API not reachable at {base_url}: {exc}\nStart it first with `rtdp serve`.",
                 file=sys.stderr,
             )
             return 2
@@ -231,8 +233,12 @@ def _agent(settings: Settings, args: argparse.Namespace) -> int:
         def _ask(question: str) -> None:
             nonlocal thread_no
             result = answer_question(
-                settings, question, llm=llm, client=client,
-                checkpointer=saver, thread_id=f"cli-{thread_no}" if saver else None,
+                settings,
+                question,
+                llm=llm,
+                client=client,
+                checkpointer=saver,
+                thread_id=f"cli-{thread_no}" if saver else None,
             )
             if args.json:
                 import json
@@ -366,9 +372,7 @@ def main(argv: list[str] | None = None) -> int:
     agent.add_argument(
         "--api-url", default=None, help="read API base URL (default: settings / local serve)"
     )
-    agent.add_argument(
-        "--max-turns", type=int, default=None, help="tool-call budget per question"
-    )
+    agent.add_argument("--max-turns", type=int, default=None, help="tool-call budget per question")
     agent.add_argument(
         "--memory",
         action="store_true",

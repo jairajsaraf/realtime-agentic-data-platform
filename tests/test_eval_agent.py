@@ -52,8 +52,9 @@ def _scripted(answer: str = _DEFAULT_ANSWER):
         if isinstance(messages[-1], HumanMessage):
             return AIMessage(
                 content="",
-                tool_calls=[tool_call(name="stats_flights_per_interval",
-                                      args={"interval": "day"}, id="c1")],
+                tool_calls=[
+                    tool_call(name="stats_flights_per_interval", args={"interval": "day"}, id="c1")
+                ],
                 usage_metadata={"input_tokens": 9, "output_tokens": 1, "total_tokens": 10},
             )
         return AIMessage(content=answer)
@@ -69,8 +70,9 @@ def test_run_eval_end_to_end_offline(served):
     assert outcome["status"] == "completed"
     assert [c["name"] for c in outcome["cases"]] == [c["name"] for c in harness.scoring.CASES]
     first = outcome["cases"][0]["attempts"][0]
-    assert first["tool_calls"] == [{"name": "stats_flights_per_interval",
-                                    "args": {"interval": "day"}}]
+    assert first["tool_calls"] == [
+        {"name": "stats_flights_per_interval", "args": {"interval": "day"}}
+    ]
     assert first["provenance"][0]["endpoint"] == "GET /stats/flights-per-interval"
     per_case = outcome["scores"]["per_case"]
     assert per_case["total_count"][0]["passed"] is True
@@ -441,14 +443,18 @@ def test_trajectory_check_rejects_a_reordered_or_wrong_path_to_the_same_answer(s
             done = sum(isinstance(m, ToolMessage) for m in messages)
             if done < len(path):
                 name = path[done]
-                return AIMessage(content="", tool_calls=[
-                    tool_call(name=name, args=calls[name], id=f"c{done}")
-                ])
+                return AIMessage(
+                    content="", tool_calls=[tool_call(name=name, args=calls[name], id=f"c{done}")]
+                )
             return AIMessage(content=answer)
 
-        return harness.run_case(case["question"].format(**truth), settings=settings,
-                                llm=ScriptedChatModel(respond), executor=executor,
-                                tools=registry.definitions())
+        return harness.run_case(
+            case["question"].format(**truth),
+            settings=settings,
+            llm=ScriptedChatModel(respond),
+            executor=executor,
+            tools=registry.definitions(),
+        )
 
     expected = ["snapshots", "stats_flights_per_interval"]
     correct = run(expected)

@@ -57,16 +57,18 @@ def _client(handler) -> httpx.Client:
 
 
 def _noop_executor() -> ApiToolExecutor:
-    return ApiToolExecutor(
-        "http://test", _client(lambda r: httpx.Response(200)), static_registry()
-    )
+    return ApiToolExecutor("http://test", _client(lambda r: httpx.Response(200)), static_registry())
 
 
 # ---------------------------------------------------------------- tool definitions
 def test_build_registry_from_openapi_names_and_params():
     registry = build_registry_from_openapi(OPENAPI)
     assert set(registry.names()) == {
-        "health", "flights", "flights_bbox", DIAGNOSE_TOOL_NAME, SUMMARY_TOOL_NAME,
+        "health",
+        "flights",
+        "flights_bbox",
+        DIAGNOSE_TOOL_NAME,
+        SUMMARY_TOOL_NAME,
     }
 
     flights = registry.get("flights")
@@ -111,14 +113,40 @@ def _stats_props(registry):
 def test_enum_values_reach_the_tool_definitions():
     # The model guessed interval="15m" and group_by="icao24" when only the type was advertised.
     # Shapes as FastAPI renders Literal["hour", "day"] and Optional[Literal["origin_country"]].
-    spec = {"paths": {"/stats/flights-per-interval": {"get": {"parameters": [
-        {"name": "interval", "in": "query",
-         "schema": {"enum": ["hour", "day"], "type": "string", "default": "hour"}},
-        {"name": "group_by", "in": "query", "schema": {"anyOf": [
-            {"const": "origin_country", "type": "string"}, {"type": "null"}]}},
-        {"name": "start", "in": "query",
-         "schema": {"anyOf": [{"type": "string"}, {"type": "null"}]}},
-    ]}}}}
+    spec = {
+        "paths": {
+            "/stats/flights-per-interval": {
+                "get": {
+                    "parameters": [
+                        {
+                            "name": "interval",
+                            "in": "query",
+                            "schema": {
+                                "enum": ["hour", "day"],
+                                "type": "string",
+                                "default": "hour",
+                            },
+                        },
+                        {
+                            "name": "group_by",
+                            "in": "query",
+                            "schema": {
+                                "anyOf": [
+                                    {"const": "origin_country", "type": "string"},
+                                    {"type": "null"},
+                                ]
+                            },
+                        },
+                        {
+                            "name": "start",
+                            "in": "query",
+                            "schema": {"anyOf": [{"type": "string"}, {"type": "null"}]},
+                        },
+                    ]
+                }
+            }
+        }
+    }
     for registry in (build_registry_from_openapi(spec), static_registry()):
         props = _stats_props(registry)
         assert props["interval"]["enum"] == ["hour", "day"]
@@ -375,14 +403,19 @@ def test_fields_accepts_a_comma_string_and_rejects_unknown_columns():
 
 def test_rows_without_fields_are_cut_to_the_default_columns():
     def handler(request):
-        row = {"icao24": "a0", "callsign": "C0", "baro_altitude": 1.0, "ingest_batch_id": "b",
-               "squawk": "1000", "source_name": "opensky_live"}
+        row = {
+            "icao24": "a0",
+            "callsign": "C0",
+            "baro_altitude": 1.0,
+            "ingest_batch_id": "b",
+            "squawk": "1000",
+            "source_name": "opensky_live",
+        }
         return httpx.Response(200, json={"snapshot_id": 1, "count": 1, "items": [row]})
 
     executor = ApiToolExecutor("http://test", _client(handler), static_registry())
     for tool in ("flights", "flights_bbox"):
-        args = {} if tool == "flights" else {
-            "min_lat": 0, "max_lat": 1, "min_lon": 0, "max_lon": 1}
+        args = {} if tool == "flights" else {"min_lat": 0, "max_lat": 1, "min_lon": 0, "max_lon": 1}
         result = executor.execute(tool, args)
         assert result.ok is True, result.error
         assert result.data["items"] == [{"icao24": "a0", "callsign": "C0", "baro_altitude": 1.0}]
@@ -391,8 +424,10 @@ def test_rows_without_fields_are_cut_to_the_default_columns():
 
 
 def test_only_row_listing_tools_advertise_fields():
-    defs = {d["function"]["name"]: d["function"]["parameters"]["properties"]
-            for d in static_registry().definitions()}
+    defs = {
+        d["function"]["name"]: d["function"]["parameters"]["properties"]
+        for d in static_registry().definitions()
+    }
     assert defs["flights"]["fields"]["type"] == "array"
     assert defs["flights_bbox"]["fields"]["type"] == "array"
     assert "fields" not in defs["snapshots"] and "fields" not in defs["stats_flights_per_interval"]
@@ -416,8 +451,12 @@ def _paged_flights(rows, snapshot_id=7):
 
 def test_summarize_flights_counts_exactly_across_pages():
     rows = [
-        {"icao24": f"a{i % 25}", "callsign": f"C{i % 25}", "baro_altitude": float(i % 25),
-         "event_time": "t"}
+        {
+            "icao24": f"a{i % 25}",
+            "callsign": f"C{i % 25}",
+            "baro_altitude": float(i % 25),
+            "event_time": "t",
+        }
         for i in range(60)
     ]
     rows.append({"icao24": "zz", "callsign": None, "baro_altitude": None, "event_time": "t"})
@@ -517,10 +556,22 @@ def test_summarize_flights_last_minutes_refuses_a_capped_scan(monkeypatch):
 
 def test_summarize_flights_lists_each_aircrafts_latest_row_by_on_ground():
     rows = [
-        {"icao24": "g1", "callsign": "G1", "on_ground": False, "latitude": 1.0, "longitude": 1.0,
-         "event_time": "2026-12-01T10:00:00Z"},
-        {"icao24": "g1", "callsign": "G1", "on_ground": True, "latitude": 2.0, "longitude": 2.0,
-         "event_time": "2026-12-01T10:05:00Z"},
+        {
+            "icao24": "g1",
+            "callsign": "G1",
+            "on_ground": False,
+            "latitude": 1.0,
+            "longitude": 1.0,
+            "event_time": "2026-12-01T10:00:00Z",
+        },
+        {
+            "icao24": "g1",
+            "callsign": "G1",
+            "on_ground": True,
+            "latitude": 2.0,
+            "longitude": 2.0,
+            "event_time": "2026-12-01T10:05:00Z",
+        },
         {"icao24": "g2", "on_ground": True, "event_time": "2026-12-01T10:00:00Z"},
         {"icao24": "g2", "on_ground": False, "event_time": "2026-12-01T10:05:00Z"},
         {"icao24": "a1", "on_ground": False, "event_time": "2026-12-01T10:05:00Z"},
@@ -529,8 +580,15 @@ def test_summarize_flights_lists_each_aircrafts_latest_row_by_on_ground():
     executor = ApiToolExecutor("http://test", _client(handler), static_registry())
     data = executor.execute(SUMMARY_TOOL_NAME, {"on_ground": "true"}).data
     assert data["latest_count"] == 1
-    assert data["latest"] == [{"icao24": "g1", "callsign": "G1", "latitude": 2.0,
-                               "longitude": 2.0, "event_time": "2026-12-01T10:05:00Z"}]
+    assert data["latest"] == [
+        {
+            "icao24": "g1",
+            "callsign": "G1",
+            "latitude": 2.0,
+            "longitude": 2.0,
+            "event_time": "2026-12-01T10:05:00Z",
+        }
+    ]
     airborne = executor.execute(SUMMARY_TOOL_NAME, {"on_ground": False}).data
     assert [r["icao24"] for r in airborne["latest"]] == ["a1", "g2"]
     assert "on_ground" not in calls[0]
@@ -542,10 +600,20 @@ def test_summarize_flights_on_ground_picks_the_latest_state_by_last_contact():
     rows = [  # same event_time (no position update); the later last_contact has landed
         {"icao24": "g1", "on_ground": True, "last_contact": 200, "event_time": same_time},
         {"icao24": "g1", "on_ground": False, "last_contact": 100, "event_time": same_time},
-        {"icao24": "g2", "on_ground": False, "last_contact": 100, "event_time": same_time,
-         "ingest_time": "2026-12-01T10:06:00Z"},
-        {"icao24": "g2", "on_ground": True, "last_contact": 100, "event_time": same_time,
-         "ingest_time": "2026-12-01T10:07:00Z"},
+        {
+            "icao24": "g2",
+            "on_ground": False,
+            "last_contact": 100,
+            "event_time": same_time,
+            "ingest_time": "2026-12-01T10:06:00Z",
+        },
+        {
+            "icao24": "g2",
+            "on_ground": True,
+            "last_contact": 100,
+            "event_time": same_time,
+            "ingest_time": "2026-12-01T10:07:00Z",
+        },
         {"icao24": "x1", "on_ground": True},  # no times at all: still counted once
     ]
     executor = ApiToolExecutor("http://test", _client(_paged_flights(rows)[0]), static_registry())

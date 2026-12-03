@@ -55,15 +55,21 @@ _FLIGHTS_PATH = "/flights"
 # 431-row page of full 21-column rows, and answered the same rows cut to 4 columns.
 _ROW_LIST_PATHS = ("/flights", "/flights/bbox")
 _DEFAULT_ROW_FIELDS = (
-    "icao24", "callsign", "event_time", "latitude", "longitude",
-    "baro_altitude", "velocity", "on_ground",
+    "icao24",
+    "callsign",
+    "event_time",
+    "latitude",
+    "longitude",
+    "baro_altitude",
+    "velocity",
+    "on_ground",
 )
 _FIELDS_PROPERTY = {
     "type": "array",
     "items": {"type": "string"},
     "description": (
-        "Return only these columns of each row, e.g. [\"icao24\", \"callsign\", "
-        "\"baro_altitude\"]. Request only what the question needs. Omitted: "
+        'Return only these columns of each row, e.g. ["icao24", "callsign", '
+        '"baro_altitude"]. Request only what the question needs. Omitted: '
         f"{', '.join(_DEFAULT_ROW_FIELDS)}. Name any other column explicitly."
     ),
 }
@@ -326,30 +332,52 @@ def static_registry(*, include_diagnose: bool = True) -> ToolRegistry:
     tools = [
         ApiTool("health", "GET", "/health", "Liveness and current snapshot id."),
         ApiTool(
-            "flights", "GET", "/flights",
+            "flights",
+            "GET",
+            "/flights",
             "Typed flight/state-vector reads with optional filters and time-travel.",
             param_types={
-                "icao24": "string", "callsign": "string", "start": "string", "end": "string",
-                "limit": "integer", "offset": "integer", "as_of_snapshot_id": "integer",
+                "icao24": "string",
+                "callsign": "string",
+                "start": "string",
+                "end": "string",
+                "limit": "integer",
+                "offset": "integer",
+                "as_of_snapshot_id": "integer",
                 "as_of_timestamp": "string",
             },
         ),
         ApiTool(
-            "flights_bbox", "GET", "/flights/bbox",
+            "flights_bbox",
+            "GET",
+            "/flights/bbox",
             "Flights within a lat/lon bounding box (min/max lat and lon are required).",
             param_types={
-                "min_lat": "number", "max_lat": "number", "min_lon": "number", "max_lon": "number",
-                "start": "string", "end": "string", "limit": "integer", "offset": "integer",
-                "as_of_snapshot_id": "integer", "as_of_timestamp": "string",
+                "min_lat": "number",
+                "max_lat": "number",
+                "min_lon": "number",
+                "max_lon": "number",
+                "start": "string",
+                "end": "string",
+                "limit": "integer",
+                "offset": "integer",
+                "as_of_snapshot_id": "integer",
+                "as_of_timestamp": "string",
             },
             required=("min_lat", "max_lat", "min_lon", "max_lon"),
         ),
         ApiTool(
-            "stats_flights_per_interval", "GET", "/stats/flights-per-interval",
+            "stats_flights_per_interval",
+            "GET",
+            "/stats/flights-per-interval",
             "Counts of state vectors per hour or day, optionally grouped by origin_country.",
             param_types={
-                "interval": "string", "start": "string", "end": "string", "group_by": "string",
-                "as_of_snapshot_id": "integer", "as_of_timestamp": "string",
+                "interval": "string",
+                "start": "string",
+                "end": "string",
+                "group_by": "string",
+                "as_of_snapshot_id": "integer",
+                "as_of_timestamp": "string",
             },
             param_enums={"interval": ["hour", "day"], "group_by": ["origin_country"]},
         ),
@@ -470,6 +498,7 @@ def _project_default_rows(result: ToolResult) -> None:
 def _state_order(row: dict) -> tuple[float, float, float]:
     """Newest-state ordering of rtdp.query's latest-state view: last_contact, then event_time,
     then ingest_time (rows can share event_time when the position did not update)."""
+
     def ts(key: str) -> float:
         t = _parse_time(row.get(key))
         return t.timestamp() if t else float("-inf")
@@ -536,7 +565,10 @@ class ApiToolExecutor:
         endpoint = self._endpoint(name)
         if tool is None:
             return ToolResult(
-                name, endpoint, arguments, ok=False,
+                name,
+                endpoint,
+                arguments,
+                ok=False,
                 error=f"unknown tool '{name}'; available: {self._registry.names()}",
             )
         valid, cleaned, err = _validate_args(tool, arguments)
@@ -553,7 +585,10 @@ class ApiToolExecutor:
             isinstance(fields, list) and all(isinstance(f, str) for f in fields)
         ):
             return ToolResult(
-                name, endpoint, arguments, ok=False,
+                name,
+                endpoint,
+                arguments,
+                ok=False,
                 error="parameter 'fields' must be a list of column names",
             )
         result = self._call_endpoint(tool, cleaned)
@@ -586,8 +621,14 @@ class ApiToolExecutor:
             if len(items) >= page:
                 next_offset = (params.get("offset") or 0) + len(items)
         return ToolResult(
-            tool.name, endpoint, params, ok=ok, status_code=status, snapshot_id=snapshot_id,
-            data=data if ok else None, error=None if ok else _http_error(status, data),
+            tool.name,
+            endpoint,
+            params,
+            ok=ok,
+            status_code=status,
+            snapshot_id=snapshot_id,
+            data=data if ok else None,
+            error=None if ok else _http_error(status, data),
             next_offset=next_offset,
         )
 
@@ -606,18 +647,30 @@ class ApiToolExecutor:
             )
         if not (200 <= status < 300) or not isinstance(data, dict):
             return ToolResult(
-                DIAGNOSE_TOOL_NAME, endpoint, params, ok=False, status_code=status,
+                DIAGNOSE_TOOL_NAME,
+                endpoint,
+                params,
+                ok=False,
+                status_code=status,
                 error=_http_error(status, data),
             )
         rows = data.get("items", [])
         snapshot_id = _extract_snapshot_id(data)
         diagnosis = dq.diagnose(
-            rows, snapshot_id=snapshot_id, endpoint=f"GET {_FLIGHTS_PATH}",
-            returned=data.get("count", len(rows)), requested_limit=flight_params["limit"],
+            rows,
+            snapshot_id=snapshot_id,
+            endpoint=f"GET {_FLIGHTS_PATH}",
+            returned=data.get("count", len(rows)),
+            requested_limit=flight_params["limit"],
         )
         return ToolResult(
-            DIAGNOSE_TOOL_NAME, endpoint, params, ok=True, status_code=status,
-            snapshot_id=snapshot_id, data=diagnosis,
+            DIAGNOSE_TOOL_NAME,
+            endpoint,
+            params,
+            ok=True,
+            status_code=status,
+            snapshot_id=snapshot_id,
+            data=diagnosis,
         )
 
     def _summarize(self, params: dict) -> ToolResult:
@@ -625,7 +678,10 @@ class ApiToolExecutor:
         column = params.get("top_by") or "baro_altitude"
         if column not in _SUMMARY_COLUMNS:
             return ToolResult(
-                SUMMARY_TOOL_NAME, endpoint, params, ok=False,
+                SUMMARY_TOOL_NAME,
+                endpoint,
+                params,
+                ok=False,
                 error=f"top_by must be one of {list(_SUMMARY_COLUMNS)}",
             )
         top_n = max(1, min(int(params.get("top_n") or 5), 20))
@@ -646,7 +702,11 @@ class ApiToolExecutor:
                 )
             if not (200 <= status < 300) or not isinstance(data, dict):
                 return ToolResult(
-                    SUMMARY_TOOL_NAME, endpoint, params, ok=False, status_code=status,
+                    SUMMARY_TOOL_NAME,
+                    endpoint,
+                    params,
+                    ok=False,
+                    status_code=status,
                     error=_http_error(status, data),
                 )
             if snapshot_id is None:
@@ -664,7 +724,11 @@ class ApiToolExecutor:
         if params.get("last_minutes") and not complete:
             # /flights is ordered oldest first, so a capped scan never saw the newest rows.
             return ToolResult(
-                SUMMARY_TOOL_NAME, endpoint, params, ok=False, snapshot_id=snapshot_id,
+                SUMMARY_TOOL_NAME,
+                endpoint,
+                params,
+                ok=False,
+                snapshot_id=snapshot_id,
                 error=(
                     f"the snapshot has more than {len(fetched)} rows, so the newest event time is "
                     "unknown; pass start and end (e.g. from the snapshots tool) instead"
@@ -694,6 +758,7 @@ class ApiToolExecutor:
             elif value is not None and (aircraft not in best or value > best[aircraft][column]):
                 best[aircraft] = row
         ranked = sorted(best.values(), key=lambda r: r[column], reverse=True)[:top_n]
+
         def brief(r: dict) -> dict:
             return {k: r.get(k) for k in ("icao24", "callsign", column, "event_time")}
 
@@ -737,6 +802,11 @@ class ApiToolExecutor:
         if not complete:
             summary["note"] = f"stopped after {rows} rows; narrow the window for an exact answer"
         return ToolResult(
-            SUMMARY_TOOL_NAME, endpoint, params, ok=True, status_code=200,
-            snapshot_id=snapshot_id, data=summary,
+            SUMMARY_TOOL_NAME,
+            endpoint,
+            params,
+            ok=True,
+            status_code=200,
+            snapshot_id=snapshot_id,
+            data=summary,
         )

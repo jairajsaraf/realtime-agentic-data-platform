@@ -48,8 +48,7 @@ def test_cli_stream_synthetic_bounded(cli_env, capsys):
 def test_cli_maintain_expire_snapshots(cli_env, capsys):
     # Create several snapshots via the stream command, then expire down to the newest 2.
     assert (
-        main(["stream", "--interval", "0", "--max-batches", "5", "--rows", "2", "--seed", "1"])
-        == 0
+        main(["stream", "--interval", "0", "--max-batches", "5", "--rows", "2", "--seed", "1"]) == 0
     )
     capsys.readouterr()  # discard stream output
 

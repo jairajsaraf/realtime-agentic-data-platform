@@ -20,9 +20,7 @@ def test_stream_appends_micro_batches_to_localstack_s3():
     assert settings.storage_backend.value == "localstack"
 
     src = ContinuousSyntheticSource(fleet_size=3, seed=5, dup_count=1)
-    results = run_stream(
-        settings, src, interval_seconds=0, max_batches=3, sleep=lambda _s: None
-    )
+    results = run_stream(settings, src, interval_seconds=0, max_batches=3, sleep=lambda _s: None)
 
     assert len(results) == 3
     assert all(r.dq.ok for r in results)

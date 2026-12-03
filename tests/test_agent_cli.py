@@ -170,8 +170,9 @@ def _answer_script():
     from langchain_core.messages.tool import tool_call
 
     return [
-        AIMessage(content="", tool_calls=[tool_call(name="flights", args={"icao24": "abc"},
-                                                     id="c1")]),
+        AIMessage(
+            content="", tool_calls=[tool_call(name="flights", args={"icao24": "abc"}, id="c1")]
+        ),
         AIMessage(content="There is 1 record for abc."),
     ]
 

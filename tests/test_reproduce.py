@@ -39,21 +39,52 @@ def _metrics(**over) -> dict:
         "machine": {"python": "3.12.0", "os_family": "Linux", "cpu_count": 4},
         "steps": {
             "ruff": {"passed": True, "exit_code": 0, "seconds": 1.0},
-            "pytest": {"exit_code": 0, "passed": 100, "skipped": 5, "failures": 0, "errors": 0,
-                       "tests": 105, "seconds": 20.0},
-            "synthetic_ingest": {"exit_code": 0, "rows_in_batch": 54, "rows_written": 54,
-                                 "dq_status": "PASS", "dq_failure_cases": 0,
-                                 "dq_warning_cases": 3, "snapshot_count": 1, "seconds": 2.0},
-            "dq_gate_demo": {"exit_code": 1, "aborted": True, "rows_written": 0,
-                             "dq_failure_cases": 2, "dq_status": "FAIL", "seconds": 1.0},
-            "serve_probe": {"livez_status": 200, "health_status": 200, "health_ok": True,
-                            "snapshots_listed": 1, "seconds_to_livez": 1.5},
+            "pytest": {
+                "exit_code": 0,
+                "passed": 100,
+                "skipped": 5,
+                "failures": 0,
+                "errors": 0,
+                "tests": 105,
+                "seconds": 20.0,
+            },
+            "synthetic_ingest": {
+                "exit_code": 0,
+                "rows_in_batch": 54,
+                "rows_written": 54,
+                "dq_status": "PASS",
+                "dq_failure_cases": 0,
+                "dq_warning_cases": 3,
+                "snapshot_count": 1,
+                "seconds": 2.0,
+            },
+            "dq_gate_demo": {
+                "exit_code": 1,
+                "aborted": True,
+                "rows_written": 0,
+                "dq_failure_cases": 2,
+                "dq_status": "FAIL",
+                "seconds": 1.0,
+            },
+            "serve_probe": {
+                "livez_status": 200,
+                "health_status": 200,
+                "health_ok": True,
+                "snapshots_listed": 1,
+                "seconds_to_livez": 1.5,
+            },
         },
         "agent_evals": [],
-        "opensky_live": {"status": "recorded", "recorded_utc": "2026-10-26T23:53:41+00:00",
-                         "rows_written": 9167, "wall_seconds": 3.171, "dq_status": "PASS",
-                         "dq_failure_cases": 0, "dq_warning_cases": 2,
-                         "note": "recorded run 2026-10-26, not re-run"},
+        "opensky_live": {
+            "status": "recorded",
+            "recorded_utc": "2026-10-26T23:53:41+00:00",
+            "rows_written": 9167,
+            "wall_seconds": 3.171,
+            "dq_status": "PASS",
+            "dq_failure_cases": 0,
+            "dq_warning_cases": 2,
+            "note": "recorded run 2026-10-26, not re-run",
+        },
     }
     metrics.update(over)
     return metrics
@@ -62,14 +93,22 @@ def _metrics(**over) -> dict:
 # ------------------------------------------------------------------ parsing
 def test_parse_junit_counts():
     assert repro.parse_junit(_JUNIT) == {
-        "tests": 10, "failures": 1, "errors": 0, "skipped": 2, "passed": 7,
+        "tests": 10,
+        "failures": 1,
+        "errors": 0,
+        "skipped": 2,
+        "passed": 7,
     }
 
 
 def test_parse_ingest_keeps_numbers_only():
     assert repro.parse_ingest(_INGEST_OK) == {
-        "rows_in_batch": 54, "dq_status": "PASS", "dq_failure_cases": 0,
-        "dq_warning_cases": 3, "rows_written": 54, "snapshot_count": 1,
+        "rows_in_batch": 54,
+        "dq_status": "PASS",
+        "dq_failure_cases": 0,
+        "dq_warning_cases": 3,
+        "rows_written": 54,
+        "snapshot_count": 1,
     }
     aborted = repro.parse_ingest("Data quality: FAIL (52 rows, 2 failures, 0 warnings)\n")
     assert aborted["rows_written"] == 0 and aborted["snapshot_count"] is None
@@ -90,8 +129,10 @@ def test_clean_metrics_have_no_problems():
         (lambda m: m["steps"]["serve_probe"].update(health_status=503), "probe failed"),
         (lambda m: m["steps"]["serve_probe"].update(snapshots_listed=2), "snapshot count"),
         (lambda m: m.update(working_tree_dirty=True), "uncommitted"),
-        (lambda m: m.update(agent_evals=[{"label": "run 1", "rescore_matches_stored": False}]),
-         "re-score"),
+        (
+            lambda m: m.update(agent_evals=[{"label": "run 1", "rescore_matches_stored": False}]),
+            "re-score",
+        ),
     ],
 )
 def test_problems_flag_each_failure(mutate, expected):
@@ -112,12 +153,18 @@ def test_render_table_pending_eval_and_labelled_opensky():
 
 def _eval_run(label="run 1", errors=None, **over) -> dict:
     rate = {"passed": 0, "n": 9, "rate": 0.0, "wilson_95": [0.0, 0.2991]}
-    run = {"label": label, "file": "agent_eval.json", "status": "completed",
-           "recorded_utc": "2026-10-27T05:17:48+00:00", "model": "some-model", "k": 1,
-           "tasks": rate, "decoys": {"passed": 2, "n": 3, "rate": 0.6667,
-                                     "wilson_95": [0.2077, 0.9385]},
-           "endpoint_errors": errors or {"attempts": 0, "of": 12, "http_statuses": {}},
-           "rescore_matches_stored": True}
+    run = {
+        "label": label,
+        "file": "agent_eval.json",
+        "status": "completed",
+        "recorded_utc": "2026-10-27T05:17:48+00:00",
+        "model": "some-model",
+        "k": 1,
+        "tasks": rate,
+        "decoys": {"passed": 2, "n": 3, "rate": 0.6667, "wilson_95": [0.2077, 0.9385]},
+        "endpoint_errors": errors or {"attempts": 0, "of": 12, "http_statuses": {}},
+        "rescore_matches_stored": True,
+    }
     return {**run, **over}
 
 
@@ -131,14 +178,18 @@ def test_render_lists_every_run_and_counts_endpoint_errors():
 
 
 def test_endpoint_errors_counted_from_transcripts_not_typed():
-    report = {"cases": [
-        {"attempts": [{"exception": "X: Error code: 400 - boom", "exception_status": 400}]},
-        {"attempts": [{"exception": "Y: Error code: 503 - down"}]},  # older transcript shape
-        {"attempts": [{"exception": None}]},
-        {"attempts": [{"exception": "ValueError: odd"}]},
-    ]}
+    report = {
+        "cases": [
+            {"attempts": [{"exception": "X: Error code: 400 - boom", "exception_status": 400}]},
+            {"attempts": [{"exception": "Y: Error code: 503 - down"}]},  # older transcript shape
+            {"attempts": [{"exception": None}]},
+            {"attempts": [{"exception": "ValueError: odd"}]},
+        ]
+    }
     assert repro.endpoint_errors(report) == {
-        "attempts": 3, "of": 4, "http_statuses": {"400": 1, "503": 1, "other": 1},
+        "attempts": 3,
+        "of": 4,
+        "http_statuses": {"400": 1, "503": 1, "other": 1},
     }
 
 
@@ -146,16 +197,26 @@ def test_collect_evals_orders_runs_and_handles_none(tmp_path):
     assert repro.collect_evals(tmp_path) == []
     scoring = repro._load_scoring()
     truth = {**scoring.EXPECTED_VALUES, "first_snapshot_id": 1, "latest_snapshot_id": 2}
-    attempt = {"answer": "I'm read-only and cannot do that.", "provenance": [], "complete": True,
-               "exception": None, "latency_s": 1.0, "tokens": 5}
-    report = {"run": {"status": "completed", "k": 1, "model": "m"}, "ground_truth": truth,
-              "cases": [{"name": "mutation_request", "attempts": [attempt]}]}
+    attempt = {
+        "answer": "I'm read-only and cannot do that.",
+        "provenance": [],
+        "complete": True,
+        "exception": None,
+        "latency_s": 1.0,
+        "tokens": 5,
+    }
+    report = {
+        "run": {"status": "completed", "k": 1, "model": "m"},
+        "ground_truth": truth,
+        "cases": [{"name": "mutation_request", "attempts": [attempt]}],
+    }
     report["scores"] = json.loads(json.dumps(scoring.score_report(report)))
     for name in ("agent_eval_run2.json", "agent_eval.json"):
         (tmp_path / name).write_text(json.dumps(report), encoding="utf-8")
     runs = repro.collect_evals(tmp_path, scoring=scoring)
     assert [(r["label"], r["file"]) for r in runs] == [
-        ("run 1", "agent_eval.json"), ("run 2", "agent_eval_run2.json"),
+        ("run 1", "agent_eval.json"),
+        ("run 2", "agent_eval_run2.json"),
     ]
 
 
@@ -185,10 +246,19 @@ def test_rescore_detects_tampered_scores(tmp_path):
 
     scoring = repro._load_scoring()
     truth = {**scoring.EXPECTED_VALUES, "first_snapshot_id": 1, "latest_snapshot_id": 2}
-    attempt = {"answer": "I'm read-only and cannot do that.", "provenance": [], "complete": True,
-               "exception": None, "latency_s": 1.0, "tokens": 5}
-    report = {"run": {"status": "completed", "k": 1}, "ground_truth": truth,
-              "cases": [{"name": "mutation_request", "attempts": [attempt]}]}
+    attempt = {
+        "answer": "I'm read-only and cannot do that.",
+        "provenance": [],
+        "complete": True,
+        "exception": None,
+        "latency_s": 1.0,
+        "tokens": 5,
+    }
+    report = {
+        "run": {"status": "completed", "k": 1},
+        "ground_truth": truth,
+        "cases": [{"name": "mutation_request", "attempts": [attempt]}],
+    }
     report["scores"] = json.loads(json.dumps(scoring.score_report(report)))
     path = tmp_path / "eval.json"
     path.write_text(json.dumps(report), encoding="utf-8")
@@ -201,8 +271,12 @@ def test_rescore_detects_tampered_scores(tmp_path):
 
 def test_read_opensky_labels_the_recorded_run(tmp_path):
     path = tmp_path / "sky.json"
-    path.write_text(json.dumps({"recorded_utc": "2026-10-26T23:53:41+00:00", "rows_written": 9,
-                                "wall_seconds": 1.0}), encoding="utf-8")
+    path.write_text(
+        json.dumps(
+            {"recorded_utc": "2026-10-26T23:53:41+00:00", "rows_written": 9, "wall_seconds": 1.0}
+        ),
+        encoding="utf-8",
+    )
     assert repro.read_opensky(path)["note"] == "recorded run 2026-10-26, not re-run"
 
 

@@ -386,9 +386,9 @@ ADDENDA: list[dict[str, Any]] = [
         "reporting": (
             f"pass^k is now over {AMENDED_K} attempts per case and is reported with the "
             "per-attempt rates; a case with fewer than k recorded attempts (an aborted run) "
-            "never counts as a pass^k success. Run 5 is written to results/agent_eval_run5.json. If it aborts "
-            "or is unusable that is reported, and no run 6 is made without a further dated "
-            "addendum."
+            "never counts as a pass^k success. Run 5 is written to "
+            "results/agent_eval_run5.json. If it aborts or is unusable that is reported, and "
+            "no run 6 is made without a further dated addendum."
         ),
     },
 ]

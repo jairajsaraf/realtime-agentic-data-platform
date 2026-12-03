@@ -246,6 +246,7 @@ def test_report_records_the_addenda_in_force(tmp_path):
         "2026-12-01.A4",
         "2026-12-03.A5",
         "2026-12-03.A6",
+        "2026-12-03.A7",
     ]
     assert data["run"]["preregistration_addenda"] == ids
     assert [a["id"] for a in data["preregistration"]["addenda"]] == ids
@@ -616,7 +617,9 @@ def test_default_run_rescores_with_a5_and_a6_in_force(tmp_path):
     assert harness.main(["--report", str(report)], llm=_scripted()) == 0
     data = json.loads(report.read_text(encoding="utf-8"))
     assert data["run"]["k"] == 3
-    assert {"2026-12-03.A5", "2026-12-03.A6"} <= set(data["run"]["preregistration_addenda"])
+    assert {"2026-12-03.A5", "2026-12-03.A6", "2026-12-03.A7"} <= set(
+        data["run"]["preregistration_addenda"]
+    )
     rescored = json.loads(json.dumps(harness.scoring.score_report(data)))
     assert rescored == data["scores"]
     assert "trajectory_correct" in data["scores"]["summary"]

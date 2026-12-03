@@ -3,12 +3,16 @@
 from __future__ import annotations
 
 import json
+import os
+import sqlite3
 
 import httpx
 import pytest
 
+from rtdp.agent import docs
 from rtdp.agent.tools import (
     DIAGNOSE_TOOL_NAME,
+    DOCS_TOOL_NAME,
     SUMMARY_TOOL_NAME,
     ApiToolExecutor,
     build_registry_from_openapi,
@@ -69,6 +73,7 @@ def test_build_registry_from_openapi_names_and_params():
         "flights_bbox",
         DIAGNOSE_TOOL_NAME,
         SUMMARY_TOOL_NAME,
+        DOCS_TOOL_NAME,
     }
 
     flights = registry.get("flights")
@@ -165,6 +170,7 @@ def test_static_registry_mirrors_endpoints():
         "meta",
         DIAGNOSE_TOOL_NAME,
         SUMMARY_TOOL_NAME,
+        DOCS_TOOL_NAME,
     }
 
 
@@ -812,6 +818,7 @@ def test_hostile_openapi_spec_yields_only_allowlisted_get_tools():
         "meta",
         DIAGNOSE_TOOL_NAME,
         SUMMARY_TOOL_NAME,
+        DOCS_TOOL_NAME,
     }
     assert "admin_reset" not in registry.names()
     for name in registry.names():
@@ -1051,3 +1058,311 @@ def test_a_crashing_tool_becomes_an_error_result_not_an_aborted_run(
     assert [p.endpoint for p in result.provenance] == [endpoint]
     assert [(r.ok, r.error) for r in results] == [(False, f"tool failed: {exc_type}")]
     assert _ROW_INJECTION not in llm.calls[1][-1].content  # the exception text is not echoed
+
+
+# ---------------------------------------------------------------- docs search
+def _write(root, rel, text="# T\n\nbody\n"):
+    p = root / rel
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(text, encoding="utf-8")
+    return p
+
+
+def _docs_executor() -> ApiToolExecutor:
+    return ApiToolExecutor(
+        "http://test", _client(lambda r: httpx.Response(200)), static_registry(include_docs=True)
+    )
+
+
+def _symlink(link, target, **kw):
+    try:
+        os.symlink(target, link, **kw)
+    except (OSError, NotImplementedError):
+        pytest.skip("symlinks not available on this host")
+
+
+def test_docs_allowlist_is_exact(tmp_path):
+    assert docs.DOC_FILES == (
+        "README.md",
+        "RUNBOOK.md",
+        "deploy/README.md",
+        "deploy/observability/README.md",
+        "deploy/hf-space/README.md",
+    )
+    for rel in (*docs.DOC_FILES, "docs/adr/0001-a.md"):
+        _write(tmp_path, rel)
+    for rel in ("docs/adr/sub/x.md", "docs/other.md", "src/x.md", ".env", "notes.txt"):
+        _write(tmp_path, rel)
+    got = [rel for rel, _ in docs.allowed_paths(tmp_path)]
+    assert sorted(got) == sorted([*docs.DOC_FILES, "docs/adr/0001-a.md"])
+
+
+@pytest.mark.parametrize(
+    "rel",
+    [
+        "../README.md",
+        "/etc/passwd",
+        "C:/x.md",
+        "docs/adr/../../.env",
+        "docs\\adr\\x.md",
+        "docs/adr/sub/x.md",
+        "RUNBOOK.md/..",
+    ],
+)
+def test_docs_is_allowed_rejects_traversal(tmp_path, rel):
+    _write(tmp_path, "docs/adr/x.md")
+    _write(tmp_path, "RUNBOOK.md")
+    assert docs.is_allowed(tmp_path, rel) is False
+
+
+def test_docs_symlinks_are_excluded(tmp_path):
+    root = tmp_path / "repo"
+    outside = tmp_path / "outside"
+    _write(root, "secret.md", "# S\n\nzzuniqueword\n")
+    _symlink(root / "README.md", root / "secret.md")
+    _write(outside, "adr/0001-a.md", "# O\n\nzzoutside\n")
+    _symlink(_mk(root / "docs") / "adr", outside / "adr", target_is_directory=True)
+    _write(outside, "r.md", "# R\n\nzzescape\n")
+    _symlink(root / "RUNBOOK.md", outside / "r.md")
+    _write(root, "deploy/README.md", "# D\n\nkeepme\n")
+    assert [rel for rel, _ in docs.allowed_paths(root)] == ["deploy/README.md"]
+    for word in ("zzuniqueword", "zzoutside", "zzescape"):
+        assert docs.search("keepme " + word, root=root)["results"][0]["file"] == "deploy/README.md"
+        assert all(
+            word not in h["snippet"] for h in docs.search(word + " keepme", root=root)["results"]
+        )
+
+
+def _mk(path):
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def test_docs_absent_is_unavailable(tmp_path):
+    with pytest.raises(docs.DocsUnavailable):
+        docs.search("x", root=tmp_path)
+    root = docs.default_root()
+    assert root is not None and (root / "README.md").is_file()
+
+
+def test_docs_executor_reports_absent_docs(tmp_path, monkeypatch):
+    monkeypatch.setattr(docs, "default_root", lambda: tmp_path)
+    r = _docs_executor().execute(DOCS_TOOL_NAME, {"query": "x"})
+    assert not r.ok and "not available" in r.error
+    assert r.endpoint == f"agent:{DOCS_TOOL_NAME}" and r.snapshot_id is None
+
+
+_REAL_CONNECT = sqlite3.connect
+
+
+class _NoFts5:
+    def __init__(self, fail_on):
+        self._con = _REAL_CONNECT(":memory:")
+        self._fail_on = fail_on
+
+    def execute(self, sql, *args):
+        if self._fail_on in sql:
+            raise sqlite3.OperationalError(
+                "no such module: fts5" if self._fail_on == "fts5" else "boom secret text"
+            )
+        return self._con.execute(sql, *args)
+
+    def executemany(self, sql, rows):
+        return self._con.executemany(sql, rows)
+
+    def close(self):
+        self._con.close()
+
+
+def test_docs_fts5_missing_degrades_to_an_error(tmp_path, monkeypatch):
+    _write(tmp_path, "README.md", "# T\n\nhello\n")
+    monkeypatch.setattr(docs.sqlite3, "connect", lambda *a: _NoFts5("fts5"))
+    with pytest.raises(docs.DocsUnavailable, match="FTS5"):
+        docs.search("hello", root=tmp_path)
+    monkeypatch.setattr(docs, "default_root", lambda: tmp_path)
+    r = _docs_executor().execute(DOCS_TOOL_NAME, {"query": "hello"})
+    assert not r.ok and "FTS5" in r.error
+
+
+def test_docs_query_time_sqlite_error_is_generic(tmp_path, monkeypatch):
+    _write(tmp_path, "README.md", "# T\n\nhello\n")
+    monkeypatch.setattr(docs.sqlite3, "connect", lambda *a: _NoFts5("SELECT"))
+    with pytest.raises(docs.DocsUnavailable) as exc:
+        docs.search("hello", root=tmp_path)
+    assert str(exc.value) == "docs search failed: OperationalError"
+
+
+def test_docs_ranking_limit_and_hostile_queries(tmp_path, monkeypatch):
+    _write(
+        tmp_path,
+        "README.md",
+        "# Sparse\n\nsnapshot expiration once.\n\n# Dense\n\n"
+        "snapshot expiration, snapshot expiration, snapshot expiration.\n",
+    )
+    res = docs.search("snapshot expiration", root=tmp_path)["results"]
+    assert res[0]["heading"] == "Dense" and res[0]["file"] == "README.md"
+    tmp_path = tmp_path / "many"  # _load caches per root; use a fresh one
+    for i in range(15):
+        _write(tmp_path, f"docs/adr/{i:04d}-a.md", f"# H{i}\n\ncommon word\n")
+    assert len(docs.search("common", limit=0, root=tmp_path)["results"]) == 1
+    assert len(docs.search("common", limit=50, root=tmp_path)["results"]) == 10
+    for q in ['"', "NEAR(a b)", "a* -b ^c:d", "AND OR NOT", "x" * 10_000, "common'; DROP"]:
+        try:
+            assert isinstance(docs.search(q, root=tmp_path)["results"], list)
+        except ValueError:  # no searchable words; anything else (sqlite errors) fails the test
+            assert not any(c.isalnum() for c in q)
+    with pytest.raises(ValueError):
+        docs.search("!!! ???", root=tmp_path)
+    r = _docs_executor()
+    monkeypatch.setattr(docs, "default_root", lambda: tmp_path)
+    out = r.execute(DOCS_TOOL_NAME, {"query": "!!!"})
+    assert not out.ok and "searchable" in out.error
+
+
+def test_docs_headings_ignore_fenced_code(tmp_path):
+    _write(
+        tmp_path,
+        "RUNBOOK.md",
+        "# Real\n\nintro\n\n```sh\n# fake\nzzfenced\n```\n\n~~~\n# fake2\n~~~\n\n"
+        "## Next\n\nother\n",
+    )
+    assert [h for h, _ in docs._sections((tmp_path / "RUNBOOK.md").read_text())] == ["Real", "Next"]
+    hit = docs.search("zzfenced", root=tmp_path)["results"][0]
+    assert (hit["file"], hit["heading"]) == ("RUNBOOK.md", "Real")
+
+
+def test_docs_search_real_repo_docs():
+    allowed = {rel for rel, _ in docs.allowed_paths(docs.default_root())}
+    res = docs.search("rollback")["results"]
+    assert res and all(h["file"] in allowed for h in res)
+    adr = docs.search("LangChain create_agent middleware")["results"]
+    assert any(h["file"].startswith("docs/adr/") for h in adr)
+
+
+def test_docs_tool_is_default_on_and_excludable_in_both_registries():
+    assert DOCS_TOOL_NAME not in static_registry(include_docs=False)
+    assert DOCS_TOOL_NAME not in build_registry_from_openapi(OPENAPI, include_docs=False)
+    for reg in (static_registry(), build_registry_from_openapi(OPENAPI)):
+        fn = reg.get(DOCS_TOOL_NAME).to_openai()["function"]
+        assert fn["parameters"]["required"] == ["query"]
+
+
+def test_eval_registry_is_frozen_without_docs_tool():
+    pytest.importorskip("langchain", reason="requires the optional [agent] extra")
+    from rtdp.agent.runtime import build_registry
+    from rtdp.config import Settings
+
+    client = _client(lambda r: httpx.Response(503))  # no spec -> static fallback
+    settings = Settings(_env_file=None)
+    assert set(build_registry(settings, client, include_docs=False).names()) == {
+        "health",
+        "flights",
+        "flights_bbox",
+        "stats_flights_per_interval",
+        "snapshots",
+        "meta",
+        DIAGNOSE_TOOL_NAME,
+        SUMMARY_TOOL_NAME,
+    }
+    assert DOCS_TOOL_NAME in build_registry(settings, client).names()
+
+
+_PRE_DOCS_NAMES = {
+    "health",
+    "flights",
+    "flights_bbox",
+    "stats_flights_per_interval",
+    "snapshots",
+    "meta",
+    DIAGNOSE_TOOL_NAME,
+    SUMMARY_TOOL_NAME,
+}
+
+
+def _live_registry_names():
+    pytest.importorskip("langchain", reason="requires the optional [agent] extra")
+    from rtdp.agent.runtime import build_registry
+    from rtdp.config import Settings
+
+    client = _client(lambda r: httpx.Response(503))  # no spec -> static fallback
+    return set(build_registry(Settings(_env_file=None), client).names())
+
+
+def test_live_registry_offers_docs_tool_when_docs_present():
+    assert DOCS_TOOL_NAME in _live_registry_names()
+
+
+def test_live_registry_omits_docs_tool_when_docs_absent(monkeypatch, tmp_path):
+    monkeypatch.setattr(docs, "default_root", lambda: None)
+    assert _live_registry_names() == _PRE_DOCS_NAMES
+    monkeypatch.setattr(docs, "default_root", lambda: tmp_path)
+    assert _live_registry_names() == _PRE_DOCS_NAMES
+
+
+def test_docs_available(tmp_path):
+    assert docs.available()
+    assert not docs.available(tmp_path)
+
+
+def test_eval_harness_passes_include_docs_false():
+    import ast
+    from pathlib import Path
+
+    src = Path(__file__).resolve().parents[1] / "scripts" / "eval_agent.py"
+    calls = [
+        n
+        for n in ast.walk(ast.parse(src.read_text(encoding="utf-8")))
+        if isinstance(n, ast.Call) and getattr(n.func, "id", None) == "build_registry"
+    ]
+    assert calls
+    for c in calls:
+        kw = {k.arg: k.value for k in c.keywords}
+        assert (
+            isinstance(kw.get("include_docs"), ast.Constant) and kw["include_docs"].value is False
+        )
+
+
+def test_docs_tool_runs_end_to_end_without_http():
+    AIMessage, _, tool_call, ScriptedChatModel, run_agent = _agent_api()
+    registry = static_registry(include_docs=True)
+    requests: list = []
+
+    def handler(request):
+        requests.append(request)
+        return httpx.Response(500)
+
+    executor = ApiToolExecutor("http://test", _client(handler), registry)
+    llm = ScriptedChatModel(
+        [
+            AIMessage(
+                content="",
+                tool_calls=[tool_call(name=DOCS_TOOL_NAME, args={"query": "rollback"}, id="c0")],
+            ),
+            AIMessage(content="done"),
+        ]
+    )
+    results: list = []
+    result = run_agent(
+        "How do I roll back?",
+        llm=llm,
+        executor=executor,
+        tools=registry.definitions(),
+        max_turns=4,
+        max_tool_calls=4,
+        on_event=lambda kind, payload: results.append(payload) if kind == "tool_result" else None,
+    )
+    assert requests == []
+    assert [p.endpoint for p in result.provenance] == [f"agent:{DOCS_TOOL_NAME}"]
+    assert [r.ok for r in results] == [True]
+
+
+def test_fts5_available_in_ci():
+    con = sqlite3.connect(":memory:")
+    try:
+        con.execute("CREATE VIRTUAL TABLE t USING fts5(x)")
+    except sqlite3.OperationalError:
+        if os.environ.get("CI"):
+            pytest.fail("CI Python lacks FTS5; docs search would degrade")
+        pytest.skip("no FTS5 in this Python")
+    finally:
+        con.close()

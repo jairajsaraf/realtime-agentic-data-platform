@@ -12,6 +12,7 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 from ..config import Settings
+from . import docs
 from .loop import AgentResult, run_agent
 from .tools import (
     ApiToolExecutor,
@@ -37,13 +38,14 @@ def build_http_client(settings: Settings):
     return httpx.Client(timeout=settings.agent_timeout_seconds)
 
 
-def build_registry(settings: Settings, client) -> ToolRegistry:
-    """Derive tools from the live OpenAPI schema; fall back to the static registry on failure."""
+def build_registry(settings: Settings, client, *, include_docs: bool = True) -> ToolRegistry:
+    """Derive tools from the live OpenAPI schema (static fallback); docs search needs the docs."""
+    include_docs = include_docs and docs.available()
     try:
         spec = load_openapi(settings.agent_api_base_url, client)
-        return build_registry_from_openapi(spec)
+        return build_registry_from_openapi(spec, include_docs=include_docs)
     except Exception:
-        return static_registry()
+        return static_registry(include_docs=include_docs)
 
 
 def build_llm_client(settings: Settings) -> BaseChatModel:

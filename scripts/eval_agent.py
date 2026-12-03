@@ -228,7 +228,7 @@ def run_eval(settings, client, llm, *, truth: dict, k: int, pause_s: float = 0.0
     from rtdp.agent.runtime import build_registry
     from rtdp.agent.tools import ApiToolExecutor
 
-    registry = build_registry(settings, client)
+    registry = build_registry(settings, client, include_docs=False)  # frozen 8-tool eval surface
     executor = ApiToolExecutor(API_BASE, client, registry, max_rows=settings.agent_max_rows)
     tools = registry.definitions()
     cases: list[dict] = []

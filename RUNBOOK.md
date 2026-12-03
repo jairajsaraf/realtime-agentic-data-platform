@@ -608,6 +608,53 @@ URL in the README is the Vercel frontend, which uses the VM (sections L and M).
 partitioned write fails (`pyiceberg-core` is no longer pulled in); that is recorded as a limitation in
 the README.
 
+### Conversation memory, the approval step, and docs search
+
+Memory is opt-in. Send an `X-Demo-Session` header (any value, for example `new`) on
+`POST /demo/ask` or `POST /demo/ask/stream`. The server returns a random id in the same response
+header. Send that id on the next question. An unknown, malformed or expired id starts a new
+conversation. Without the header every question is independent. Each session has its own in-process
+saver. Limits: 30 minutes idle expiry, 50 sessions per backend process (least recently used is
+evicted), 10 questions per conversation (then HTTP 409 `conversation_full`), and the model sees
+at most the 4 earlier questions. The Vercel frontend keeps the id in the browser's `sessionStorage`.
+
+Runs with a session get a `refresh_map` tool that only proposes rebuilding the map. The run pauses
+and the response has `complete` false, the answer "Waiting for approval.", and a `proposal` with
+`id`, `action` and `description`. On `/demo/ask/stream` a `proposal` event comes before `done`.
+While it is pending the session answers new questions with HTTP 409 `decision_pending`. Decide it
+with the same bearer token and `X-Demo-Session` header:
+
+```text
+POST /demo/ask/decision
+{"proposal_id": "<id from the proposal>", "decision": "approve"}
+```
+
+The response finishes the paused run: `approve` rebuilds the map once (it ignores the 30 s map
+cache and changes no table data), and `reject` runs nothing.
+
+Decision errors: 404 `proposal_not_found`, 409 `proposal_decided` (already decided), 410
+`proposal_expired` (after 300 s). A decision counts against the same one-run-at-a-time admission and
+the 60 runs per hour budget. The Vercel route `/api/ask/decision` validates and forwards it.
+
+Conversations and pending proposals live in process memory only. A restart or deploy loses them,
+including a proposal awaiting a decision. This is by design.
+
+The demo backends (VM and Space) get the `search_docs` tool because the tracked docs ship inside the
+installed package.
+
+Not verified: whether Server-Sent Events from `/demo/ask/stream` stream unbuffered through proxies,
+CDNs and the Gradio mount (tests cover it in-process only), and whether Claude Haiku 5.5 proposes
+`refresh_map` in live use (tests use a scripted model).
+
+Local check:
+
+```powershell
+$env:UV_LINK_MODE="copy"
+uv run --extra agent -- pytest tests/test_demo_api.py tests/test_agent_tools.py -m "not localstack" -q
+```
+
+Success: the progress line reaches `[100%]` with no `F` or `E`, and `$LASTEXITCODE` is `0`. It uses scripted models and makes no network calls.
+
 ---
 
 ## K. Reproduce the measured numbers

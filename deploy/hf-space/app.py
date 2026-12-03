@@ -11,18 +11,19 @@ import json
 import logging
 import math
 import re
+import secrets
 import shutil
 import tempfile
 import threading
 import time
-from collections import deque
+from collections import OrderedDict, deque
 from dataclasses import asdict, is_dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 
 try:  # ZeroGPU Spaces refuse to start without a @spaces.GPU function; elsewhere `spaces` is absent
@@ -366,6 +367,93 @@ def browser_value(value):
 
 
 STREAM_KEEPALIVE_SECONDS = 15
+SESSION_HEADER = "X-Demo-Session"
+SESSION_TTL_SECONDS = 1800
+MAX_SESSIONS = 50
+MAX_SESSION_QUESTIONS = 10
+HISTORY_QUESTIONS = 4
+_SESSION_ID = re.compile(r"[A-Za-z0-9_-]{1,128}")
+# ponytail: memory ceiling. Per-session state is bounded by MAX_SESSION_QUESTIONS x the existing
+# per-question caps (8 tool calls x 100 rows), compacted to one checkpoint; the total by
+# MAX_SESSIONS. Upgrade path: a byte cap per session if it shows up in memory graphs.
+
+
+def _in_memory_saver():
+    from langgraph.checkpoint.memory import InMemorySaver
+
+    return InMemorySaver()
+
+
+class Session:
+    """One conversation: an id and a private checkpoint saver holding only thread ``demo``."""
+
+    thread_id = "demo"
+
+    def __init__(self, session_id, new_saver, now):
+        self.id = session_id
+        self._new_saver = new_saver
+        self.saver = new_saver()
+        self.questions = 0
+        self.last_used = now
+
+    def reset(self):
+        """Drop the history; the id and question count stay."""
+        self.saver = self._new_saver()
+
+    def compact(self):
+        """Keep only the latest checkpoint, so the saver does not grow with every step."""
+        config = {"configurable": {"thread_id": self.thread_id, "checkpoint_ns": ""}}
+        latest = self.saver.get_tuple(config)
+        if latest is None or latest.pending_writes:
+            return
+        fresh = self._new_saver()
+        fresh.put(config, latest.checkpoint, latest.metadata, latest.checkpoint["channel_versions"])
+        self.saver = fresh
+
+
+class SessionStore:
+    """In-process conversation sessions. Nothing is written to disk.
+
+    Each session owns its own saver, so one conversation can never read another's history. The
+    seam for approval pause/resume (#13): a pending-interrupt field on ``Session``, resume on the
+    same saver and thread; ``compact`` already skips checkpoints that have pending writes.
+    Session ids are secrets: never log them.
+    """
+
+    def __init__(self, clock, new_saver=None):
+        self._clock = clock
+        self._new_saver = new_saver or _in_memory_saver
+        self._sessions = OrderedDict()
+        self._lock = threading.Lock()
+
+    def resolve(self, supplied):
+        """Return the supplied session, or a new one if it is unknown, malformed or expired."""
+        with self._lock:
+            now = self._clock()
+            for key in [
+                k for k, v in self._sessions.items() if now - v.last_used >= SESSION_TTL_SECONDS
+            ]:
+                del self._sessions[key]
+            if _SESSION_ID.fullmatch(supplied) and supplied in self._sessions:
+                session = self._sessions[supplied]
+                self._sessions.move_to_end(supplied)
+            else:
+                while len(self._sessions) >= MAX_SESSIONS:
+                    self._sessions.popitem(last=False)
+                session = Session(secrets.token_urlsafe(32), self._new_saver, now)
+                self._sessions[session.id] = session
+            if session.questions >= MAX_SESSION_QUESTIONS:
+                raise HTTPException(
+                    409,
+                    detail={
+                        "code": "conversation_full",
+                        "message": "This conversation reached its question limit. "
+                        "Start a new conversation.",
+                    },
+                )
+            session.questions += 1
+            session.last_used = now
+            return session
 
 
 class _ClientGone(BaseException):
@@ -402,8 +490,12 @@ def create_demo_app(backend: Backend, *, answer=None, clock=time.monotonic) -> F
     """Authenticated demo transport; core read-API routes are unchanged.
 
     ``POST /demo/ask/stream`` streams the same run as Server-Sent Events (tool and text events,
-    then one ``done`` or ``error``). It is demo transport only: no Stage 2A route, session id or
-    memory. ``POST /demo/ask`` remains the non-streaming fallback.
+    then one ``done`` or ``error``). It is demo transport only: no Stage 2A route.
+    ``POST /demo/ask`` remains the non-streaming fallback.
+
+    Conversation memory is opt-in: send an ``X-Demo-Session`` header (any value, e.g. ``new``) on
+    either route. An unknown, malformed or expired id starts a new conversation; the response
+    carries the id to send next time. Without the header every question is independent.
     """
     from rtdp.telemetry import instrument_fastapi, span
 
@@ -415,9 +507,11 @@ def create_demo_app(backend: Backend, *, answer=None, clock=time.monotonic) -> F
     cached = [None, float("-inf")]
     failed_refresh = [float("-inf")]
     recent_runs = deque()
+    sessions = SessionStore(clock)
+    app.state.sessions = sessions
 
-    def fail(status, code, message):
-        raise HTTPException(status, detail={"code": code, "message": message})
+    def fail(status, code, message, headers=None):
+        raise HTTPException(status, detail={"code": code, "message": message}, headers=headers)
 
     def authorize(request):
         token = backend.settings.demo_service_token
@@ -616,6 +710,8 @@ def create_demo_app(backend: Backend, *, answer=None, clock=time.monotonic) -> F
                 recent_runs.popleft()
             if len(recent_runs) >= 60:
                 fail(429, "quota", "The demo hourly request budget is exhausted.")
+            supplied = request.headers.get("x-demo-session")
+            session = sessions.resolve(supplied) if supplied is not None else None
             recent_runs.append(clock())
             last_started[0] = clock()
             # RTDP_AGENT_MAX_TURNS may raise the demo's 4-turn default, up to 10.
@@ -624,7 +720,7 @@ def create_demo_app(backend: Backend, *, answer=None, clock=time.monotonic) -> F
                 if "agent_max_turns" in backend.settings.model_fields_set
                 else 4
             )
-            return backend.settings.model_copy(
+            settings = backend.settings.model_copy(
                 update={
                     "agent_max_turns": max(1, min(turns, 10)),
                     "agent_max_tool_calls": 8,
@@ -632,11 +728,12 @@ def create_demo_app(backend: Backend, *, answer=None, clock=time.monotonic) -> F
                     "agent_max_rows": 100,
                 }
             )
+            return settings, session
         except BaseException:
             admission.release()
             raise
 
-    def run_question(settings, question, on_event=None, stream_text=False):
+    def run_question(settings, question, on_event=None, stream_text=False, session=None):
         """Run one question. Returns ``(output, None)`` or ``(None, (status, code, message))``.
 
         ``on_event`` receives sanitized events; ``_ClientGone`` raised by it propagates.
@@ -670,7 +767,23 @@ def create_demo_app(backend: Backend, *, answer=None, clock=time.monotonic) -> F
                     from rtdp.agent.runtime import answer_question
 
                     execute = answer_question
-                result = execute(settings, question, client=backend, on_event=collect, **extra)
+                if session is not None:
+                    extra.update(
+                        checkpointer=session.saver,
+                        thread_id=session.thread_id,
+                        history_questions=HISTORY_QUESTIONS,
+                    )
+                try:
+                    result = execute(settings, question, client=backend, on_event=collect, **extra)
+                except BaseException:
+                    if session is not None:
+                        session.reset()  # an aborted run may leave half a tool exchange
+                    raise
+                if session is not None:
+                    if (result.error or "").startswith("model refused"):
+                        session.reset()
+                    else:
+                        session.compact()
                 trace.set_attribute("complete", result.complete)
                 output = browser_value(result)
                 output["tool_events"] = events
@@ -685,14 +798,17 @@ def create_demo_app(backend: Backend, *, answer=None, clock=time.monotonic) -> F
                 return None, (504 if timeout else 502, code, message)
 
     @app.post("/demo/ask")
-    def ask(request: Request, body: Question):
-        settings = start_run(request, body)
+    def ask(request: Request, body: Question, response: Response):
+        settings, session = start_run(request, body)
         try:
-            output, failure = run_question(settings, body.question.strip())
+            output, failure = run_question(settings, body.question.strip(), session=session)
         finally:
             admission.release()
+        headers = {SESSION_HEADER: session.id} if session else None
         if failure is not None:
-            fail(*failure)
+            fail(*failure, headers=headers)
+        if headers:
+            response.headers.update(headers)
         return output
 
     try:  # fastapi.sse needs FastAPI >= 0.135; older installs keep /demo/ask and skip streaming
@@ -703,7 +819,7 @@ def create_demo_app(backend: Backend, *, answer=None, clock=time.monotonic) -> F
 
     @app.post("/demo/ask/stream")
     async def ask_stream(request: Request, body: Question):
-        settings = start_run(request, body)
+        settings, session = start_run(request, body)
         loop = asyncio.get_running_loop()
         queue = asyncio.Queue()
         stop = threading.Event()
@@ -724,6 +840,7 @@ def create_demo_app(backend: Backend, *, answer=None, clock=time.monotonic) -> F
                     body.question.strip(),
                     on_event=lambda k, d: send((k, d)),
                     stream_text=True,
+                    session=session,
                 )
                 if failure is None:
                     send(("done", output))
@@ -777,9 +894,10 @@ def create_demo_app(backend: Backend, *, answer=None, clock=time.monotonic) -> F
             finally:
                 stop.set()
 
-        return EventSourceResponse(
-            frames(), headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
-        )
+        headers = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
+        if session:
+            headers[SESSION_HEADER] = session.id
+        return EventSourceResponse(frames(), headers=headers)
 
     return app
 

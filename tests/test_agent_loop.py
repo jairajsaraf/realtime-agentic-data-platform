@@ -1004,3 +1004,48 @@ def test_raised_on_event_stops_the_streamed_run(stop_on, executions):
         _run("q", llm, executor, on_event=on_event, stream_text=True)
     assert len(executor.calls) == executions
     assert len(llm.calls) == 1
+
+
+# --- model-view history window -----------------------------------------------------------------
+def _three_questions(**kw):
+    llm = ScriptedChatModel(
+        [m for n in (1, 2, 3) for m in (_calls((f"c{n}", "flights", {})), AIMessage(f"A{n}"))]
+    )
+    saver = InMemorySaver()
+    results = [_ask(saver, "t", f"Q{n}", llm, **kw) for n in (1, 2, 3)]
+    return llm, results
+
+
+def test_history_window_shows_last_question_and_answer_only():
+    llm, results = _three_questions(history_questions=1)
+    first, second = llm.calls[-2], llm.calls[-1]
+    assert "Q1" not in _texts(first) and "A1" not in _texts(first)
+    assert {"Q2", "A2", "Q3"} <= set(_texts(first))
+    assert not [m for m in first if isinstance(m, ToolMessage)]
+    assert not [m for m in first if isinstance(m, AIMessage) and m.tool_calls]
+    # the current question's own call and result are visible to its second model call
+    assert [m.tool_calls[0]["id"] for m in second if isinstance(m, AIMessage) and m.tool_calls] == [
+        "c3"
+    ]
+    assert [m.tool_call_id for m in second if isinstance(m, ToolMessage)] == ["c3"]
+    assert [p.endpoint for p in results[2].provenance] == ["GET /flights"]
+
+
+def test_history_window_none_keeps_full_history():
+    llm, _ = _three_questions()
+    assert {"c1", "c2"} <= {m.tool_call_id for m in llm.calls[-2] if isinstance(m, ToolMessage)}
+
+
+def test_history_window_zero_shows_only_current_question():
+    llm, _ = _three_questions(history_questions=0)
+    assert [m.content for m in llm.calls[-2] if isinstance(m, HumanMessage)] == ["Q3"]
+    assert "A2" not in _texts(llm.calls[-2])
+
+
+def test_history_window_with_fewer_earlier_answers_than_window_keeps_them_all():
+    llm = ScriptedChatModel([AIMessage(f"A{n}") for n in range(1, 6)])
+    saver = InMemorySaver()
+    for n in range(1, 6):
+        _ask(saver, "t", f"Q{n}", llm, history_questions=3)
+        humans = [m.content for m in llm.calls[n - 1] if isinstance(m, HumanMessage)]
+        assert humans == [f"Q{j}" for j in range(max(1, n - 3), n + 1)]

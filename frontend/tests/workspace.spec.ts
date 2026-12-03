@@ -142,3 +142,32 @@ test("streaming proxy returns the same unconfigured problem as the JSON proxy", 
     expect(response.status()).toBe(503);
     expect((await response.json()).detail.message).toBe("The backend is starting or unavailable.");
 });
+
+test("the tab keeps a server conversation id, sends it back, and can start over", async ({ page }) => {
+    const sent: (string | undefined)[] = [];
+    let full = false;
+    await page.route("**/api/ask", route => {
+        sent.push(route.request().headers()["x-demo-session"]);
+        if (full) return route.fulfill({ status: 409, headers: { "x-demo-session": "srv-abc_123" }, json: { detail: { code: "409", message: "This conversation reached its question limit. Start a new conversation." } } });
+        return route.fulfill({ headers: { "x-demo-session": "srv-abc_123" }, json: doneBody });
+    });
+    await page.goto("/");
+    const ask = page.getByRole("button", { name: "Ask agent" });
+    await ask.click();
+    await expect(page.getByText("Agent answer")).toBeVisible();
+    await ask.click();
+    await expect(page.getByRole("button", { name: "New conversation" })).toBeVisible();
+    await expect.poll(() => sent.length).toBe(2);
+    await page.getByRole("button", { name: "New conversation" }).click();
+    await expect(page.getByRole("button", { name: "New conversation" })).toHaveCount(0);
+    await ask.click();
+    await expect.poll(() => sent.length).toBe(3);
+    expect(sent).toEqual(["new", "srv-abc_123", "new"]);
+    await expect(page.getByRole("button", { name: "New conversation" })).toBeVisible();
+    full = true;
+    await ask.click();
+    await expect(page.locator('.error[role="alert"]')).toContainText("question limit");
+    await ask.click();
+    await expect.poll(() => sent.length).toBe(5);
+    expect(sent[4]).toBe("new");
+});

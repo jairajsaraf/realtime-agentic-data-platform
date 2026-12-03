@@ -1,9 +1,11 @@
 """No-network checks of authenticated demo transport and shared synthetic data."""
 
 import importlib.util
+import itertools
 import json
 import sys
 import threading
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import SimpleNamespace
@@ -686,3 +688,260 @@ def test_stream_client_disconnect_stops_the_run_and_frees_admission(backend):
         ):
             time.sleep(0.01)
         assert client.get("/demo/status", headers=AUTH).json()["busy"] is False
+
+
+# --- opt-in conversation sessions ---------------------------------------------------------------
+SESSION = {**AUTH, "X-Demo-Session": "new"}
+ID_SHAPE = r"[A-Za-z0-9_-]{43,}"
+
+
+class FakeSaver:
+    def get_tuple(self, config):
+        return None
+
+
+def session_app(backend, answer, now=None, *, real=False):
+    app = space.create_demo_app(
+        backend, answer=answer, clock=(lambda: now[0]) if now else time.monotonic
+    )
+    if not real:
+        app.state.sessions._new_saver = FakeSaver
+    return app
+
+
+def ask_with(client, now, session="new", path="/demo/ask", token=AUTH):
+    now[0] += 11
+    headers = {**token, "X-Demo-Session": session}
+    return client.post(path, headers=headers, json={"question": "q"})
+
+
+@pytest.mark.parametrize("path", ["/demo/ask", "/demo/ask/stream"])
+def test_no_session_header_means_stateless_run(backend, path):
+    seen = []
+    with TestClient(session_app(backend, streaming_answer(seen))) as client:
+        response = client.post(path, headers=AUTH, json={"question": "q"})
+    assert response.status_code == 200 and space.SESSION_HEADER not in response.headers
+    assert not {"checkpointer", "thread_id", "history_questions"} & seen[0].keys()
+
+
+def test_session_header_opens_and_resumes_a_conversation(backend):
+    import re
+
+    seen, now = [], [0.0]
+    answer = lambda settings, question, **kw: seen.append(kw) or Result()  # noqa: E731
+    with TestClient(session_app(backend, answer, now)) as client:
+        first = ask_with(client, now)
+        sid = first.headers["x-demo-session"]
+        assert re.fullmatch(ID_SHAPE, sid)
+        assert ask_with(client, now, sid).headers["x-demo-session"] == sid
+        others = {
+            ask_with(client, now, s).headers["x-demo-session"]
+            for s in ("0" * 43, "bad id!", "a" * 200)
+        }
+    assert sid not in others and len(others) == 3
+    assert seen[0]["thread_id"] == "demo" and seen[0]["history_questions"] == 4
+    assert seen[1]["checkpointer"] is seen[0]["checkpointer"]
+    assert seen[2]["checkpointer"] is not seen[0]["checkpointer"]
+
+
+def test_session_expires_after_ttl(backend):
+    now = [0.0]
+    with TestClient(session_app(backend, lambda *a, **kw: Result(), now)) as client:
+        sid = ask_with(client, now).headers["x-demo-session"]
+        now[0] += space.SESSION_TTL_SECONDS
+        assert ask_with(client, now, sid).headers["x-demo-session"] != sid
+
+
+def test_least_recently_used_session_is_evicted(backend, monkeypatch):
+    monkeypatch.setattr(space, "MAX_SESSIONS", 2)
+    now = [0.0]
+    with TestClient(session_app(backend, lambda *a, **kw: Result(), now)) as client:
+        a = ask_with(client, now).headers["x-demo-session"]
+        b = ask_with(client, now).headers["x-demo-session"]
+        assert ask_with(client, now, a).headers["x-demo-session"] == a  # b is now the oldest
+        c = ask_with(client, now).headers["x-demo-session"]
+        assert ask_with(client, now, a).headers["x-demo-session"] == a
+        assert ask_with(client, now, b).headers["x-demo-session"] not in (a, b, c)
+
+
+def test_question_limit_returns_409_without_consuming_quota_or_cooldown(backend, monkeypatch):
+    monkeypatch.setattr(space, "MAX_SESSION_QUESTIONS", 2)
+    now = [0.0]
+    app = session_app(backend, lambda *a, **kw: Result(), now)
+    with TestClient(app) as client:
+        sid = ask_with(client, now).headers["x-demo-session"]
+        assert ask_with(client, now, sid).status_code == 200
+        full = ask_with(client, now, sid)
+        assert (full.status_code, full.json()["detail"]["code"]) == (409, "conversation_full")
+        assert client.post("/demo/ask", headers=AUTH, json={"question": "q"}).status_code == 200
+    assert app.state.sessions._sessions[sid].questions == 2
+
+
+def test_concurrent_session_run_is_rejected_busy_before_touching_the_session(backend):
+    entered, release, now = threading.Event(), threading.Event(), [0.0]
+
+    def answer(settings, question, **kw):
+        entered.set()
+        release.wait(5)
+        return Result()
+
+    app = session_app(backend, answer, now)
+    with TestClient(app) as client:
+        worker = threading.Thread(
+            target=lambda: client.post("/demo/ask/stream", headers=SESSION, json={"question": "q"})
+        )
+        worker.start()
+        assert entered.wait(5)
+        (sid,) = app.state.sessions._sessions
+        busy = ask_with(client, now, sid)
+        assert (busy.status_code, busy.json()["detail"]["code"]) == (429, "busy")
+        assert app.state.sessions._sessions[sid].questions == 1
+        release.set()
+        worker.join(5)
+        assert not admission_lock(app).locked()
+
+
+def test_stream_carries_session_header(backend):
+    with TestClient(session_app(backend, streaming_answer())) as client:
+        response = client.post("/demo/ask/stream", headers=SESSION, json={"question": "q"})
+    assert len(response.headers[space.SESSION_HEADER]) >= 43
+    assert parse_sse(response.text)[-1][0] == "done"
+
+
+def test_failed_and_refused_runs_reset_history_but_keep_the_session(backend):
+    now = [0.0]
+    outcomes = iter([RuntimeError("boom"), Result(error="model refused (content_filter)")])
+
+    used = []
+
+    def answer(settings, question, **kw):
+        used.append(kw["checkpointer"])
+        outcome = next(outcomes)
+        if isinstance(outcome, Exception):
+            raise outcome
+        return outcome
+
+    app = session_app(backend, answer, now)
+    with TestClient(app) as client:
+        failed = ask_with(client, now)
+        sid = failed.headers["x-demo-session"]
+        (session,) = app.state.sessions._sessions.values()
+        assert failed.status_code == 502 and session.saver is not used[0]
+        refused = ask_with(client, now, sid)
+        assert refused.headers["x-demo-session"] == sid
+        assert session.saver is not used[1] and used[1] is not used[0]
+
+
+def test_client_gone_resets_the_session(backend):
+    session = space.Session("s", FakeSaver, 0.0)
+    before = session.saver
+
+    def answer(settings, question, **kw):
+        raise space._ClientGone
+
+    app = session_app(backend, answer)
+    with pytest.raises(space._ClientGone):
+        run_question = next(
+            c.cell_contents
+            for r in app.routes
+            if getattr(r, "path", "") == "/demo/ask"
+            for n, c in zip(r.endpoint.__code__.co_freevars, r.endpoint.__closure__, strict=True)
+            if n == "run_question"
+        )
+        run_question(backend.settings, "q", session=session)
+    assert session.saver is not before
+
+
+def real_session_app(backend, now, fail_on=None):
+    pytest.importorskip("langgraph")
+    pytest.importorskip("langchain")
+    from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
+    from langchain_core.messages.tool import tool_call
+
+    from rtdp.agent.llm import ScriptedChatModel
+    from rtdp.agent.runtime import answer_question
+
+    counter = itertools.count()
+
+    def respond(messages):
+        question = [m.content for m in messages if isinstance(m, HumanMessage)][-1]
+        if isinstance(messages[-1], ToolMessage):
+            if question == fail_on:
+                raise RuntimeError("model down")
+            return AIMessage(content=f"answer to {question}")
+        return AIMessage(
+            content="", tool_calls=[tool_call(name="flights", args={}, id=f"c{next(counter)}")]
+        )
+
+    llm = ScriptedChatModel(respond)
+    answer = lambda settings, question, **kw: answer_question(  # noqa: E731
+        settings, question, llm=llm, **kw
+    )
+    return session_app(backend, answer, now, real=True), llm
+
+
+def test_real_agent_sessions_compact_window_and_isolate(backend):
+    now = [0.0]
+    app, llm = real_session_app(backend, now)
+    from langchain_core.messages import HumanMessage, ToolMessage
+
+    with TestClient(app) as client:
+        sid = ask_with(client, now, "new", token=AUTH).headers["x-demo-session"]
+        session = app.state.sessions._sessions[sid]
+        for number in (2, 3):
+            body = {"question": f"question {number}"}
+            now[0] += 11
+            response = client.post("/demo/ask", headers={**AUTH, "X-Demo-Session": sid}, json=body)
+            assert response.status_code == 200 and response.json()["complete"] is True
+            assert len(list(session.saver.list(None))) == 1
+        third_first_call = llm.calls[-2]
+        humans = [m.content for m in third_first_call if isinstance(m, HumanMessage)]
+        assert humans == ["q", "question 2", "question 3"]
+        assert not [m for m in third_first_call if isinstance(m, ToolMessage)]
+        other = ask_with(client, now, "new")
+        assert other.headers["x-demo-session"] != sid
+        assert [m.content for m in llm.calls[-2] if isinstance(m, HumanMessage)] == ["q"]
+
+
+def test_aborted_run_does_not_poison_the_next_question(backend):
+    now = [0.0]
+    app, llm = real_session_app(backend, now, fail_on="boom")
+    from langchain_core.messages import AIMessage, ToolMessage
+
+    with TestClient(app) as client:
+        headers = {**AUTH, "X-Demo-Session": "new"}
+        now[0] += 11
+        failed = client.post("/demo/ask", headers=headers, json={"question": "boom"})
+        assert failed.status_code == 502
+        headers["X-Demo-Session"] = failed.headers["x-demo-session"]
+        now[0] += 11
+        ok = client.post("/demo/ask", headers=headers, json={"question": "next"})
+    assert ok.status_code == 200 and ok.json()["complete"] is True
+    assert len(ok.json()["provenance"]) == 1
+    for call in llm.calls[2:]:
+        for i, m in enumerate(call):
+            if isinstance(m, AIMessage) and m.tool_calls:
+                later = {x.tool_call_id for x in call[i + 1 :] if isinstance(x, ToolMessage)}
+                assert {tc["id"] for tc in m.tool_calls} <= later
+
+
+def test_stream_follow_up_on_a_session_sees_the_earlier_question(backend):
+    now = [0.0]
+    app, llm = real_session_app(backend, now)
+    from langchain_core.messages import HumanMessage
+
+    with TestClient(app) as client:
+        first = client.post(
+            "/demo/ask", headers={**AUTH, "X-Demo-Session": "new"}, json={"question": "first q"}
+        )
+        sid = first.headers["x-demo-session"]
+        now[0] += 11
+        stream = client.post(
+            "/demo/ask/stream",
+            headers={**AUTH, "X-Demo-Session": sid},
+            json={"question": "follow up"},
+        )
+    assert stream.headers["x-demo-session"] == sid
+    assert parse_sse(stream.text)[-1][0] == "done"
+    humans = [m.content for m in llm.calls[-2] if isinstance(m, HumanMessage)]
+    assert humans == ["first q", "follow up"]

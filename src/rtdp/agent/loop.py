@@ -232,6 +232,35 @@ def _reply_text(message: AIMessage) -> str:
     return message.content if isinstance(message.content, str) else message.text
 
 
+class _HistoryWindow(AgentMiddleware):
+    """Show the model only the last N earlier questions as question + final answer.
+
+    Earlier tool calls and results never reach the model; state and provenance are untouched.
+    """
+
+    def __init__(self, questions: int) -> None:
+        super().__init__()
+        self._questions = questions
+
+    def wrap_model_call(self, request, handler):
+        messages = request.messages
+        starts = [i for i, m in enumerate(messages) if isinstance(m, HumanMessage)]
+        if not starts:
+            return handler(request)
+        kept = []
+        for a, b in zip(starts, starts[1:], strict=False):
+            answers = [
+                m
+                for m in messages[a:b]
+                if isinstance(m, AIMessage) and not m.tool_calls and _reply_text(m)
+            ]
+            if answers:
+                kept.append([messages[a], answers[-1]])
+        kept = kept[max(0, len(kept) - self._questions) :] if self._questions else []
+        flat = [m for group in kept for m in group]
+        return handler(request.override(messages=[*flat, *messages[starts[-1] :]]))
+
+
 def run_agent(
     question: str,
     *,
@@ -245,6 +274,7 @@ def run_agent(
     stream_text: bool = False,
     checkpointer=None,
     thread_id: str | None = None,
+    history_questions: int | None = None,
 ) -> AgentResult:
     """Run the tool-calling agent until the model gives a final answer or a budget is spent.
 
@@ -259,6 +289,8 @@ def run_agent(
 
     An optional ``checkpointer`` plus ``thread_id`` give multi-question memory: later questions on
     the same thread see earlier messages. Budgets, turns, tokens and provenance stay per question.
+    ``history_questions`` (when set) limits what the model sees to that many earlier questions,
+    each as its question and final answer only; stored state is unchanged.
     """
     if checkpointer is not None and thread_id is None:
         raise ValueError("thread_id is required when a checkpointer is given")
@@ -269,6 +301,8 @@ def run_agent(
         guard,  # first, so a spent tool budget is reported ahead of a spent turn budget
         ModelCallLimitMiddleware(run_limit=max_turns, exit_behavior="end"),
     ]
+    if history_questions is not None:
+        middleware.insert(1, _HistoryWindow(history_questions))
     if max_tool_calls is not None:
         middleware.append(
             ToolCallLimitMiddleware(run_limit=max_tool_calls, exit_behavior="continue")

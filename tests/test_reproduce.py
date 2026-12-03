@@ -177,6 +177,14 @@ def test_render_lists_every_run_and_counts_endpoint_errors():
     assert table.count("model-endpoint error") == 1  # run 2 had none, so says nothing
 
 
+def test_render_reports_pass_hat_k_only_when_k_is_above_one():
+    pass_k = {"passed": 11, "n": 12, "rate": 0.9167, "wilson_95": [0.6461, 0.9851]}
+    metrics = _metrics(agent_evals=[_eval_run(), _eval_run("run 2", k=3, pass_hat_k=pass_k)])
+    table = repro.render_table(metrics)
+    assert "pass^3 (cases whose 3 attempts all passed) 11/12 (Wilson 95% CI 0.65 to 0.99)" in table
+    assert table.count("pass^") == 1  # the k=1 run reports no pass^k
+
+
 def test_endpoint_errors_counted_from_transcripts_not_typed():
     report = {
         "cases": [

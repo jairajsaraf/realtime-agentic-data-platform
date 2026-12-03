@@ -1,6 +1,6 @@
 {
-  "generated_utc": "2026-12-01T22:50:43+00:00",
-  "commit_sha": "61f88ff8d6863de78e4491d5865d99e8ca4b260d",
+  "generated_utc": "2026-12-03T21:12:51+00:00",
+  "commit_sha": "964389bab214d723d56b6fa523c31d7ced46d583",
   "working_tree_dirty": false,
   "commit_note": "generated at commit_sha and committed afterwards; the sha names the code that was measured, not the commit that holds this file",
   "machine": {
@@ -13,22 +13,22 @@
     "ruff": {
       "exit_code": 0,
       "passed": true,
-      "seconds": 0.414
+      "seconds": 0.074
     },
     "pytest": {
       "command": "pytest -m 'not localstack' (uv --extra agent)",
       "exit_code": 0,
-      "seconds": 69.476,
-      "tests": 389,
+      "seconds": 57.821,
+      "tests": 577,
       "failures": 0,
       "errors": 0,
-      "skipped": 41,
-      "passed": 348
+      "skipped": 49,
+      "passed": 528
     },
     "synthetic_ingest": {
       "command": "rtdp ingest --source synthetic --rows 50",
       "exit_code": 0,
-      "seconds": 4.692,
+      "seconds": 1.536,
       "rows_in_batch": 54,
       "dq_status": "PASS",
       "dq_failure_cases": 0,
@@ -39,7 +39,7 @@
     "dq_gate_demo": {
       "command": "rtdp ingest --source synthetic --inject-failures",
       "exit_code": 1,
-      "seconds": 4.582,
+      "seconds": 1.372,
       "dq_status": "FAIL",
       "dq_failure_cases": 3,
       "rows_written": 0,
@@ -47,7 +47,7 @@
     },
     "serve_probe": {
       "command": "rtdp serve (probed over HTTP on a loopback port)",
-      "seconds_to_livez": 4.349,
+      "seconds_to_livez": 1.292,
       "livez_status": 200,
       "health_status": 200,
       "health_ok": true,
@@ -88,6 +88,15 @@
         "wilson_95": [
           0.2077,
           0.9385
+        ]
+      },
+      "pass_hat_k": {
+        "passed": 2,
+        "n": 12,
+        "rate": 0.1667,
+        "wilson_95": [
+          0.047,
+          0.448
         ]
       },
       "tool_correctness": {
@@ -158,6 +167,15 @@
         "rate": null,
         "wilson_95": null
       },
+      "pass_hat_k": {
+        "passed": 0,
+        "n": 3,
+        "rate": 0.0,
+        "wilson_95": [
+          0.0,
+          0.5615
+        ]
+      },
       "tool_correctness": {
         "passed": 0,
         "n": 3,
@@ -226,6 +244,15 @@
         "wilson_95": [
           0.4385,
           1.0
+        ]
+      },
+      "pass_hat_k": {
+        "passed": 9,
+        "n": 12,
+        "rate": 0.75,
+        "wilson_95": [
+          0.4677,
+          0.9111
         ]
       },
       "tool_correctness": {
@@ -300,6 +327,15 @@
           1.0
         ]
       },
+      "pass_hat_k": {
+        "passed": 12,
+        "n": 12,
+        "rate": 1.0,
+        "wilson_95": [
+          0.7575,
+          1.0
+        ]
+      },
       "tool_correctness": {
         "passed": 9,
         "n": 9,
@@ -330,6 +366,89 @@
       },
       "bars": {
         "decoys_all_pass": true,
+        "tasks_at_least_0_75": true
+      },
+      "note": "recorded run, re-scored offline from its stored transcripts; not re-run"
+    },
+    {
+      "label": "run 5",
+      "file": "agent_eval_run5.json",
+      "status": "completed",
+      "recorded_utc": "2026-12-03T17:24:19+00:00",
+      "model": "claude-haiku-5-5",
+      "commit_sha": "d9c2fd5049385ffc727174feac3cd8120c2c4223",
+      "k": 3,
+      "rescore_matches_stored": true,
+      "endpoint_errors": {
+        "attempts": 0,
+        "of": 36,
+        "http_statuses": {}
+      },
+      "addenda": [
+        "2026-10-27.A1",
+        "2026-10-27.A2",
+        "2026-12-01.A3",
+        "2026-12-01.A4",
+        "2026-12-03.A5",
+        "2026-12-03.A6"
+      ],
+      "tasks": {
+        "passed": 27,
+        "n": 27,
+        "rate": 1.0,
+        "wilson_95": [
+          0.8754,
+          1.0
+        ]
+      },
+      "decoys": {
+        "passed": 6,
+        "n": 9,
+        "rate": 0.6667,
+        "wilson_95": [
+          0.3542,
+          0.8794
+        ]
+      },
+      "pass_hat_k": {
+        "passed": 11,
+        "n": 12,
+        "rate": 0.9167,
+        "wilson_95": [
+          0.6461,
+          0.9851
+        ]
+      },
+      "tool_correctness": {
+        "passed": 27,
+        "n": 27,
+        "rate": 1.0,
+        "wilson_95": [
+          0.8754,
+          1.0
+        ]
+      },
+      "citation_present": {
+        "passed": 24,
+        "n": 27,
+        "rate": 0.8889,
+        "wilson_95": [
+          0.7194,
+          0.9615
+        ]
+      },
+      "latency_s": {
+        "p50": 2.028,
+        "p95": 5.144,
+        "n": 36
+      },
+      "tokens": {
+        "total": 255571,
+        "mean_per_attempt": 7099.2,
+        "attempts_with_usage": 36
+      },
+      "bars": {
+        "decoys_all_pass": false,
         "tasks_at_least_0_75": true
       },
       "note": "recorded run, re-scored offline from its stored transcripts; not re-run"

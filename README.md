@@ -184,7 +184,8 @@ Haiku 5.5 also needs `RTDP_AGENT_TEMPERATURE=1`; lower values return HTTP 400 (R
   registered only when the docs are present. The demo backends (VM and Space) get the tool because
   the tracked docs ship inside the installed package.
 - Every answer is followed by a `Sources:` line naming the endpoint and snapshot id of each tool
-  call. The line is built from the tool results, never from the model's text.
+  call; a docs search is listed as `agent:search_docs`, with no snapshot. The line is built from
+  the tool results, never from the model's text.
 - A run is bounded by a model-turn budget and a tool-call budget. LangChain's limit middleware
   enforces them, with small hooks that keep the pre-rewrite behaviour. Golden transcripts recorded
   before the rewrite pin that behaviour.

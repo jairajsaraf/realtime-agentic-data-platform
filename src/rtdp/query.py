@@ -168,6 +168,7 @@ def resolve_snapshot_id(
             raise SnapshotNotFoundError(
                 f"no snapshot at or before {_to_utc(as_of_timestamp).isoformat()}"
             )
+
         # Tie-break equal timestamps by sequence number so fast same-millisecond appends
         # resolve to the newest commit. pyiceberg types sequence_number as int | None; fall
         # back to -1 when it is missing/None so a snapshot with a real sequence wins the tie
@@ -370,8 +371,7 @@ def query_stats_per_interval(
         rows = con.execute(sql).to_arrow_table().to_pylist()
 
     buckets = [
-        {"bucket_start": r["bucket_start"], "group": r.get("grp"), "count": r["cnt"]}
-        for r in rows
+        {"bucket_start": r["bucket_start"], "group": r.get("grp"), "count": r["cnt"]} for r in rows
     ]
     return StatsResult(_effective_snapshot_id(table, resolved), buckets)
 

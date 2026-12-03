@@ -757,8 +757,12 @@ def test_streamed_agent_run_emits_one_model_call_span_per_turn(monkeypatch):
         ]
     )
     result = run_agent(
-        "q", llm=llm, executor=_Executor(), tools=static_registry().definitions(),
-        on_event=lambda *_: None, stream_text=True,
+        "q",
+        llm=llm,
+        executor=_Executor(),
+        tools=static_registry().definitions(),
+        on_event=lambda *_: None,
+        stream_text=True,
     )
     model_spans = [sp for sp in exporter.get_finished_spans() if sp.name.startswith("chat")]
     assert len(model_spans) == result.turns == 2

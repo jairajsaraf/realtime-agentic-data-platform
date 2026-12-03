@@ -70,36 +70,58 @@ def detect_anomalies(rows: list[dict]) -> list[Finding]:
 
     collect(
         lambda r: _out_of_range(r.get("velocity"), *VELOCITY_RANGE),
-        "over_speed", "WARN", f"velocity outside {VELOCITY_RANGE} m/s", "velocity",
+        "over_speed",
+        "WARN",
+        f"velocity outside {VELOCITY_RANGE} m/s",
+        "velocity",
     )
     collect(
-        lambda r: r.get("position_source") is not None
-        and r.get("position_source") not in KNOWN_POSITION_SOURCES,
-        "unknown_position_source", "WARN",
-        f"position_source not in {KNOWN_POSITION_SOURCES}", "position_source",
+        lambda r: (
+            r.get("position_source") is not None
+            and r.get("position_source") not in KNOWN_POSITION_SOURCES
+        ),
+        "unknown_position_source",
+        "WARN",
+        f"position_source not in {KNOWN_POSITION_SOURCES}",
+        "position_source",
     )
     collect(
         lambda r: _out_of_range(r.get("geo_altitude"), *GEO_ALTITUDE_RANGE),
-        "geo_altitude_out_of_range", "WARN",
-        f"geo_altitude outside {GEO_ALTITUDE_RANGE} m", "geo_altitude",
+        "geo_altitude_out_of_range",
+        "WARN",
+        f"geo_altitude outside {GEO_ALTITUDE_RANGE} m",
+        "geo_altitude",
     )
     collect(
-        lambda r: r.get("callsign") is not None
-        and not (CALLSIGN_LENGTH[0] <= len(str(r.get("callsign"))) <= CALLSIGN_LENGTH[1]),
-        "callsign_length", "WARN", f"callsign length outside {CALLSIGN_LENGTH}", "callsign",
+        lambda r: (
+            r.get("callsign") is not None
+            and not (CALLSIGN_LENGTH[0] <= len(str(r.get("callsign"))) <= CALLSIGN_LENGTH[1])
+        ),
+        "callsign_length",
+        "WARN",
+        f"callsign length outside {CALLSIGN_LENGTH}",
+        "callsign",
     )
     collect(
         lambda r: _out_of_range(r.get("latitude"), *LATITUDE_RANGE),
-        "latitude_out_of_range", "FAIL", f"latitude outside {LATITUDE_RANGE}", "latitude",
+        "latitude_out_of_range",
+        "FAIL",
+        f"latitude outside {LATITUDE_RANGE}",
+        "latitude",
     )
     collect(
         lambda r: _out_of_range(r.get("longitude"), *LONGITUDE_RANGE),
-        "longitude_out_of_range", "FAIL", f"longitude outside {LONGITUDE_RANGE}", "longitude",
+        "longitude_out_of_range",
+        "FAIL",
+        f"longitude outside {LONGITUDE_RANGE}",
+        "longitude",
     )
     for name in REQUIRED_FIELDS:
         collect(
             lambda r, f=name: r.get(f) is None,
-            f"null_{name}", "FAIL", f"required field '{name}' is null",
+            f"null_{name}",
+            "FAIL",
+            f"required field '{name}' is null",
         )
 
     # Duplicate (icao24, last_contact) within the sample. NOTE: bronze is append-only, so the same
@@ -113,7 +135,9 @@ def detect_anomalies(rows: list[dict]) -> list[Finding]:
     if duplicates:
         findings.append(
             Finding(
-                "duplicate_state_key", "WARN", duplicates,
+                "duplicate_state_key",
+                "WARN",
+                duplicates,
                 "duplicate (icao24, last_contact) rows in the sample (expected across snapshots; "
                 "within a single snapshot may indicate missing dedup)",
             )
@@ -129,7 +153,9 @@ def detect_latest_state_gaps(current_rows: list[dict], older_rows: list[dict]) -
     if not missing:
         return None
     return Finding(
-        "latest_state_gap", "WARN", len(missing),
+        "latest_state_gap",
+        "WARN",
+        len(missing),
         "aircraft present in the older snapshot but absent from the current sample",
         list(missing[:5]),
     )

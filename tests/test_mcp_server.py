@@ -35,10 +35,27 @@ EXPECTED_TOOLS = {
 }
 
 _STATE_VECTOR_FIELDS = {
-    "icao24", "callsign", "origin_country", "event_time", "time_position", "last_contact",
-    "longitude", "latitude", "baro_altitude", "geo_altitude", "on_ground", "velocity",
-    "true_track", "vertical_rate", "squawk", "spi", "position_source", "category",
-    "ingest_time", "ingest_batch_id", "source_name",
+    "icao24",
+    "callsign",
+    "origin_country",
+    "event_time",
+    "time_position",
+    "last_contact",
+    "longitude",
+    "latitude",
+    "baro_altitude",
+    "geo_altitude",
+    "on_ground",
+    "velocity",
+    "true_track",
+    "vertical_rate",
+    "squawk",
+    "spi",
+    "position_source",
+    "category",
+    "ingest_time",
+    "ingest_batch_id",
+    "source_name",
 }
 
 
@@ -137,9 +154,7 @@ def test_list_flights_in_bbox(mcp_env):
 
 def test_flights_per_interval_grouped(mcp_env):
     server, r1, r2 = mcp_env
-    data = _call(
-        server, "flights_per_interval", {"interval": "day", "group_by": "origin_country"}
-    )
+    data = _call(server, "flights_per_interval", {"interval": "day", "group_by": "origin_country"})
     assert data["snapshot_id"] == r2.snapshot_id
     assert data["buckets"]
     assert all(b["group"] is not None for b in data["buckets"])
@@ -182,9 +197,7 @@ def test_as_of_conflict_surfaces_http_400(mcp_env):
 def test_timestamp_before_history_surfaces_http_404(mcp_env):
     server, r1, r2 = mcp_env
     with pytest.raises(ToolError, match="HTTP 404"):
-        asyncio.run(
-            server.call_tool("list_flights", {"as_of_timestamp": "2000-01-01T00:00:00Z"})
-        )
+        asyncio.run(server.call_tool("list_flights", {"as_of_timestamp": "2000-01-01T00:00:00Z"}))
 
 
 def test_transport_error_mentions_serve_hint(file_settings):

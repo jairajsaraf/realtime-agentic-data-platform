@@ -54,9 +54,7 @@ LimitQ = Annotated[
     int | None, Field(ge=1, description="Page size; the API caps it at its configured maximum.")
 ]
 OffsetQ = Annotated[int, Field(ge=0, description="Page offset.")]
-AsOfSnapQ = Annotated[
-    int | None, Field(description="Read this Iceberg snapshot id (time-travel).")
-]
+AsOfSnapQ = Annotated[int | None, Field(description="Read this Iceberg snapshot id (time-travel).")]
 AsOfTsQ = Annotated[
     datetime | None,
     Field(
@@ -133,9 +131,7 @@ def build_server(settings: Settings, client: httpx.Client | None = None) -> Fast
         try:
             return HealthResponse.model_validate(resp.json())
         except ValueError as exc:
-            raise ToolError(
-                f"GET /health -> HTTP {resp.status_code}: unparseable body"
-            ) from exc
+            raise ToolError(f"GET /health -> HTTP {resp.status_code}: unparseable body") from exc
 
     @server.tool(annotations=_READ_ONLY)
     def list_flights(

@@ -68,7 +68,11 @@ def test_answers_flight_question_via_tool_then_finalizes():
     executor = _FakeExecutor(
         {
             "flights": ToolResult(
-                "flights", "GET /flights", {"icao24": "abc"}, ok=True, snapshot_id=42,
+                "flights",
+                "GET /flights",
+                {"icao24": "abc"},
+                ok=True,
+                snapshot_id=42,
                 data={"count": 1, "items": [{"icao24": "abc"}]},
             )
         }
@@ -96,8 +100,12 @@ def test_dq_diagnosis_proposes_without_applying():
     executor = _FakeExecutor(
         {
             "diagnose_data_quality": ToolResult(
-                "diagnose_data_quality", "agent:diagnose_data_quality", {}, ok=True,
-                snapshot_id=7, data=diagnosis,
+                "diagnose_data_quality",
+                "agent:diagnose_data_quality",
+                {},
+                ok=True,
+                snapshot_id=7,
+                data=diagnosis,
             )
         }
     )
@@ -212,7 +220,9 @@ def test_on_event_reports_each_call_and_its_result():
     canned = ToolResult("flights", "GET /flights", {}, ok=True, snapshot_id=42, data={})
     events: list[tuple[str, object]] = []
     _run(
-        "q", ScriptedChatModel(script), _FakeExecutor({"flights": canned}),
+        "q",
+        ScriptedChatModel(script),
+        _FakeExecutor({"flights": canned}),
         on_event=lambda kind, payload: events.append((kind, payload)),
     )
     assert [kind for kind, _ in events] == ["tool_call", "tool_result"]
@@ -296,7 +306,9 @@ def test_malformed_tool_calls_run_after_well_formed_ones():
 
     budget_of_one = _FakeExecutor(canned)
     result = _run(
-        "q", ScriptedChatModel([response(), AIMessage(content="done")]), budget_of_one,
+        "q",
+        ScriptedChatModel([response(), AIMessage(content="done")]),
+        budget_of_one,
         max_tool_calls=1,
     )
     assert [name for name, _ in budget_of_one.calls] == ["flights"]
@@ -437,7 +449,7 @@ def _bad_args_call():
     return AIMessage(
         content="",
         invalid_tool_calls=[
-            invalid_tool_call(name="flights", args="{\"icao24\": ", id="m1", error="bad")
+            invalid_tool_call(name="flights", args='{"icao24": ', id="m1", error="bad")
         ],
     )
 
@@ -499,7 +511,9 @@ def test_tool_crash_is_contained_and_thread_survives():
 def test_checkpointer_without_thread_id_is_rejected():
     with pytest.raises(ValueError, match="thread_id"):
         _run(
-            "q", ScriptedChatModel([AIMessage(content="x")]), _FakeExecutor({}),
+            "q",
+            ScriptedChatModel([AIMessage(content="x")]),
+            _FakeExecutor({}),
             checkpointer=InMemorySaver(),
         )
 
@@ -632,8 +646,11 @@ def test_streamed_run_emits_one_model_call_span_per_turn(spans):
         AIMessage(content="done", usage_metadata=_usage(16)),
     ]
     result = _run(
-        "q", _NamedScriptedModel(script), _FakeExecutor({"flights": _CANNED}),
-        on_event=lambda *_: None, stream_text=True,
+        "q",
+        _NamedScriptedModel(script),
+        _FakeExecutor({"flights": _CANNED}),
+        on_event=lambda *_: None,
+        stream_text=True,
     )
     model_spans = _model_spans(finished)
     assert len(model_spans) == result.turns == 3
@@ -809,8 +826,12 @@ def _stream_run(llm, executor=None, **kw):
     events: list[tuple[str, object]] = []
     executor = executor or _FakeExecutor({"flights": _ok()})
     result = _run(
-        "q", llm, executor, on_event=lambda kind, payload: events.append((kind, payload)),
-        stream_text=True, **kw,
+        "q",
+        llm,
+        executor,
+        on_event=lambda kind, payload: events.append((kind, payload)),
+        stream_text=True,
+        **kw,
     )
     return result, events
 
@@ -855,8 +876,11 @@ def test_text_is_delivered_before_the_last_model_call():
         return inner._generate(messages).generations[0].message
 
     _run(
-        "q", ScriptedChatModel(respond), _FakeExecutor({"flights": _ok()}),
-        on_event=lambda kind, payload: events.append((kind, payload)), stream_text=True,
+        "q",
+        ScriptedChatModel(respond),
+        _FakeExecutor({"flights": _ok()}),
+        on_event=lambda kind, payload: events.append((kind, payload)),
+        stream_text=True,
     )
     assert len(seen) == 2 and seen[-1] > 0
 
@@ -966,13 +990,15 @@ def test_raised_on_event_stops_the_streamed_run(stop_on, executions):
         if kind == stop_on:
             raise _Gone
 
-    llm = ScriptedChatModel([
-        AIMessage(
-            content="Look. ",
-            tool_calls=[tool_call(name="flights", args={}, id=i) for i in ("c1", "c2")],
-        ),
-        AIMessage(content="done"),
-    ])
+    llm = ScriptedChatModel(
+        [
+            AIMessage(
+                content="Look. ",
+                tool_calls=[tool_call(name="flights", args={}, id=i) for i in ("c1", "c2")],
+            ),
+            AIMessage(content="done"),
+        ]
+    )
     executor = _FakeExecutor({"flights": _ok()})
     with pytest.raises(_Gone):
         _run("q", llm, executor, on_event=on_event, stream_text=True)

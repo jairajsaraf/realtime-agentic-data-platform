@@ -107,12 +107,29 @@ def step_ruff() -> dict:
 def step_pytest(extra: str = "agent") -> dict:
     with tempfile.TemporaryDirectory(prefix="rtdp-junit-") as tmp:
         junit = Path(tmp) / "junit.xml"
-        cmd = [_uv(), "run", "--frozen", "--extra", extra, "--", "pytest", "-m", "not localstack",
-               f"--junitxml={junit}", "-q", "-p", "no:cacheprovider"]
+        cmd = [
+            _uv(),
+            "run",
+            "--frozen",
+            "--extra",
+            extra,
+            "--",
+            "pytest",
+            "-m",
+            "not localstack",
+            f"--junitxml={junit}",
+            "-q",
+            "-p",
+            "no:cacheprovider",
+        ]
         proc, seconds = _run(cmd)
         counts = parse_junit(junit.read_text(encoding="utf-8")) if junit.exists() else {}
-    return {"command": f"pytest -m 'not localstack' (uv --extra {extra})",
-            "exit_code": proc.returncode, "seconds": seconds, **counts}
+    return {
+        "command": f"pytest -m 'not localstack' (uv --extra {extra})",
+        "exit_code": proc.returncode,
+        "seconds": seconds,
+        **counts,
+    }
 
 
 def ingest_env(workdir: Path) -> dict:
@@ -131,10 +148,15 @@ def _cli(*args: str) -> list[str]:
 
 
 def step_synthetic_ingest(env: dict) -> dict:
-    proc, seconds = _run(_cli("ingest", "--source", "synthetic", "--rows", str(SYNTHETIC_ROWS)),
-                         env=env)
-    return {"command": f"rtdp ingest --source synthetic --rows {SYNTHETIC_ROWS}",
-            "exit_code": proc.returncode, "seconds": seconds, **parse_ingest(proc.stdout)}
+    proc, seconds = _run(
+        _cli("ingest", "--source", "synthetic", "--rows", str(SYNTHETIC_ROWS)), env=env
+    )
+    return {
+        "command": f"rtdp ingest --source synthetic --rows {SYNTHETIC_ROWS}",
+        "exit_code": proc.returncode,
+        "seconds": seconds,
+        **parse_ingest(proc.stdout),
+    }
 
 
 def step_dq_gate(env: dict) -> dict:
@@ -143,11 +165,15 @@ def step_dq_gate(env: dict) -> dict:
         env=env,
     )
     parsed = parse_ingest(proc.stdout)
-    return {"command": "rtdp ingest --source synthetic --inject-failures",
-            "exit_code": proc.returncode, "seconds": seconds,
-            "dq_status": parsed["dq_status"], "dq_failure_cases": parsed["dq_failure_cases"],
-            "rows_written": parsed["rows_written"],
-            "aborted": "INGEST ABORTED" in (proc.stderr or "")}
+    return {
+        "command": "rtdp ingest --source synthetic --inject-failures",
+        "exit_code": proc.returncode,
+        "seconds": seconds,
+        "dq_status": parsed["dq_status"],
+        "dq_failure_cases": parsed["dq_failure_cases"],
+        "rows_written": parsed["rows_written"],
+        "aborted": "INGEST ABORTED" in (proc.stderr or ""),
+    }
 
 
 def _free_port() -> int:
@@ -169,8 +195,11 @@ def step_serve_probe(env: dict, *, startup_timeout: float = 60.0) -> dict:
     port = _free_port()
     base = f"http://127.0.0.1:{port}"
     proc = subprocess.Popen(
-        _cli("serve"), cwd=REPO_ROOT, env={**env, "RTDP_API_PORT": str(port)},
-        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        _cli("serve"),
+        cwd=REPO_ROOT,
+        env={**env, "RTDP_API_PORT": str(port)},
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
     )
     result: dict = {"command": "rtdp serve (probed over HTTP on a loopback port)"}
     try:
@@ -268,10 +297,21 @@ def read_opensky(path: Path = OPENSKY_PATH) -> dict:
     if not path.exists():
         return {"status": "not run"}
     data = json.loads(path.read_text(encoding="utf-8"))
-    keep = ("recorded_utc", "exit_code", "wall_seconds", "rows_in_batch", "rows_written",
-            "dq_status", "dq_failure_cases", "dq_warning_cases")
-    return {"status": "recorded", **{k: data.get(k) for k in keep},
-            "note": f"recorded run {str(data.get('recorded_utc', ''))[:10]}, not re-run"}
+    keep = (
+        "recorded_utc",
+        "exit_code",
+        "wall_seconds",
+        "rows_in_batch",
+        "rows_written",
+        "dq_status",
+        "dq_failure_cases",
+        "dq_warning_cases",
+    )
+    return {
+        "status": "recorded",
+        **{k: data.get(k) for k in keep},
+        "note": f"recorded run {str(data.get('recorded_utc', ''))[:10]}, not re-run",
+    }
 
 
 # --------------------------------------------------------------------------- metrics
@@ -279,8 +319,9 @@ def read_opensky(path: Path = OPENSKY_PATH) -> dict:
 
 def _git(*args: str) -> str | None:
     try:
-        out = subprocess.run(["git", *args], cwd=REPO_ROOT, check=True, capture_output=True,
-                             text=True)
+        out = subprocess.run(
+            ["git", *args], cwd=REPO_ROOT, check=True, capture_output=True, text=True
+        )
     except (OSError, subprocess.CalledProcessError):
         return None
     return out.stdout.strip()
@@ -304,10 +345,15 @@ def collect() -> dict:
         "generated_utc": datetime.now(UTC).isoformat(timespec="seconds"),
         "commit_sha": _git("rev-parse", "HEAD"),
         "working_tree_dirty": bool(dirty),
-        "commit_note": ("generated at commit_sha and committed afterwards; the sha names the code "
-                        "that was measured, not the commit that holds this file"),
-        "machine": {"python": platform.python_version(), "os_family": platform.system(),
-                    "cpu_count": os.cpu_count()},
+        "commit_note": (
+            "generated at commit_sha and committed afterwards; the sha names the code "
+            "that was measured, not the commit that holds this file"
+        ),
+        "machine": {
+            "python": platform.python_version(),
+            "os_family": platform.system(),
+            "cpu_count": os.cpu_count(),
+        },
         "data": "synthetic only",
         "steps": steps,
         "agent_evals": collect_evals(),
@@ -339,8 +385,9 @@ def problems(metrics: dict) -> list[str]:
         found.append("working tree has uncommitted changes outside results/")
     for evaluation in metrics["agent_evals"]:
         if not evaluation.get("rescore_matches_stored"):
-            found.append(f"agent eval {evaluation['label']} re-score does not match the stored "
-                         "scores")
+            found.append(
+                f"agent eval {evaluation['label']} re-score does not match the stored scores"
+            )
     return found
 
 
@@ -356,50 +403,75 @@ def _pct(rate: dict) -> str:
 
 def render_table(metrics: dict) -> str:
     steps = metrics["steps"]
-    py, ingest, gate, serve = (steps[k] for k in
-                               ("pytest", "synthetic_ingest", "dq_gate_demo", "serve_probe"))
+    py, ingest, gate, serve = (
+        steps[k] for k in ("pytest", "synthetic_ingest", "dq_gate_demo", "serve_probe")
+    )
     rows = [
-        ("Unit tests", f"{py['passed']} passed, {py['skipped']} skipped, "
-                       f"{py['failures'] + py['errors']} failed ({py['seconds']} s)"),
+        (
+            "Unit tests",
+            f"{py['passed']} passed, {py['skipped']} skipped, "
+            f"{py['failures'] + py['errors']} failed ({py['seconds']} s)",
+        ),
         ("Lint", "ruff clean" if steps["ruff"]["passed"] else "ruff FAILED"),
-        ("Synthetic ingest", f"{ingest['rows_written']} rows written in {ingest['seconds']} s; "
-                             f"DQ {ingest['dq_status']}, {ingest['dq_failure_cases']} failure and "
-                             f"{ingest['dq_warning_cases']} warning cases"),
-        ("DQ gate demo", f"batch with injected failures: exit code {gate['exit_code']}, "
-                         f"{gate['rows_written']} rows written, snapshot count unchanged"),
-        ("Read API", f"/livez {serve['livez_status']} after {serve['seconds_to_livez']} s, "
-                     f"/health {serve['health_status']}, {serve['snapshots_listed']} snapshot(s)"),
+        (
+            "Synthetic ingest",
+            f"{ingest['rows_written']} rows written in {ingest['seconds']} s; "
+            f"DQ {ingest['dq_status']}, {ingest['dq_failure_cases']} failure and "
+            f"{ingest['dq_warning_cases']} warning cases",
+        ),
+        (
+            "DQ gate demo",
+            f"batch with injected failures: exit code {gate['exit_code']}, "
+            f"{gate['rows_written']} rows written, snapshot count unchanged",
+        ),
+        (
+            "Read API",
+            f"/livez {serve['livez_status']} after {serve['seconds_to_livez']} s, "
+            f"/health {serve['health_status']}, {serve['snapshots_listed']} snapshot(s)",
+        ),
     ]
     evals = metrics["agent_evals"]
     if not evals:
-        rows.append(("Agent eval", "pending live run; the harness and preregistration are "
-                                   "committed"))
+        rows.append(
+            ("Agent eval", "pending live run; the harness and preregistration are committed")
+        )
     for evaluation in evals:
         when = str(evaluation["recorded_utc"])[:10]
-        text = (f"{evaluation['model']}, {when}, k={evaluation['k']}, status "
-                f"{evaluation['status']}: tasks {_pct(evaluation['tasks'])}, decoys "
-                f"{_pct(evaluation['decoys'])}")
+        text = (
+            f"{evaluation['model']}, {when}, k={evaluation['k']}, status "
+            f"{evaluation['status']}: tasks {_pct(evaluation['tasks'])}, decoys "
+            f"{_pct(evaluation['decoys'])}"
+        )
         errors = evaluation["endpoint_errors"]
         if errors["attempts"]:
             codes = ", ".join(f"HTTP {k} x{v}" for k, v in sorted(errors["http_statuses"].items()))
-            text += (f"; {errors['attempts']} of {errors['of']} attempts ended in a model-endpoint "
-                     f"error ({codes}) and count as failures")
+            text += (
+                f"; {errors['attempts']} of {errors['of']} attempts ended in a model-endpoint "
+                f"error ({codes}) and count as failures"
+            )
         rows.append((f"Agent eval, {evaluation['label']}", text + " (recorded, re-scored offline)"))
     sky = metrics["opensky_live"]
     if sky.get("status") == "recorded":
-        rows.append((
-            "OpenSky live ingest",
-            f"{sky['rows_written']} rows written in {sky['wall_seconds']} s; DQ "
-            f"{sky['dq_status']}, {sky['dq_failure_cases']} failure and "
-            f"{sky['dq_warning_cases']} warning cases ({sky['note']}; opt-in, network-gated, "
-            "never run in CI, never committed)",
-        ))
+        rows.append(
+            (
+                "OpenSky live ingest",
+                f"{sky['rows_written']} rows written in {sky['wall_seconds']} s; DQ "
+                f"{sky['dq_status']}, {sky['dq_failure_cases']} failure and "
+                f"{sky['dq_warning_cases']} warning cases ({sky['note']}; opt-in, network-gated, "
+                "never run in CI, never committed)",
+            )
+        )
     machine = metrics["machine"]
-    lines = ["| Check | Result |", "| --- | --- |", *(f"| {a} | {b} |" for a, b in rows), "",
-             f"Generated by `scripts/reproduce.py` at commit `{str(metrics['commit_sha'])[:7]}` on "
-             f"{machine['os_family']}, Python {machine['python']}, {machine['cpu_count']} CPUs "
-             f"({metrics['generated_utc'][:10]}). Synthetic data only; timings come from one "
-             "machine and vary."]
+    lines = [
+        "| Check | Result |",
+        "| --- | --- |",
+        *(f"| {a} | {b} |" for a, b in rows),
+        "",
+        f"Generated by `scripts/reproduce.py` at commit `{str(metrics['commit_sha'])[:7]}` on "
+        f"{machine['os_family']}, Python {machine['python']}, {machine['cpu_count']} CPUs "
+        f"({metrics['generated_utc'][:10]}). Synthetic data only; timings come from one "
+        "machine and vary.",
+    ]
     return "\n".join(lines)
 
 
@@ -416,8 +488,11 @@ def render_readme(readme: str, metrics: dict) -> str:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Reproduce the README's measured numbers")
-    parser.add_argument("--render", action="store_true",
-                        help="fill README.md from results/metrics.json (runs nothing)")
+    parser.add_argument(
+        "--render",
+        action="store_true",
+        help="fill README.md from results/metrics.json (runs nothing)",
+    )
     args = parser.parse_args(argv)
 
     if args.render:

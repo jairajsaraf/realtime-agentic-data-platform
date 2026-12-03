@@ -152,8 +152,11 @@ def _completion(message: dict, total_tokens: int) -> dict:
         "created": 0,
         "model": "m1",
         "choices": [{"index": 0, "message": message, "finish_reason": "stop"}],
-        "usage": {"prompt_tokens": total_tokens - 1, "completion_tokens": 1,
-                  "total_tokens": total_tokens},
+        "usage": {
+            "prompt_tokens": total_tokens - 1,
+            "completion_tokens": 1,
+            "total_tokens": total_tokens,
+        },
     }
 
 
@@ -185,8 +188,12 @@ def test_chat_openai_wire_shape_and_bad_json_tool_args_degrade(monkeypatch):
         return httpx.Response(200, json=next(replies))
 
     model = ChatOpenAI(
-        model="m1", base_url="http://llm.test/v1", api_key="test-key", temperature=0.0,
-        max_retries=0, http_client=httpx.Client(transport=httpx.MockTransport(handler)),
+        model="m1",
+        base_url="http://llm.test/v1",
+        api_key="test-key",
+        temperature=0.0,
+        max_retries=0,
+        http_client=httpx.Client(transport=httpx.MockTransport(handler)),
     )
 
     class _Executor:
@@ -195,12 +202,19 @@ def test_chat_openai_wire_shape_and_bad_json_tool_args_degrade(monkeypatch):
 
         def execute(self, name, arguments):
             self.calls.append((name, arguments))
-            return ToolResult(name, "GET /flights/bbox", arguments, ok=False,
-                              error="missing required parameter 'min_lat'")
+            return ToolResult(
+                name,
+                "GET /flights/bbox",
+                arguments,
+                ok=False,
+                error="missing required parameter 'min_lat'",
+            )
 
     executor = _Executor()
     result = run_agent(
-        "flights over the box?", llm=model, executor=executor,
+        "flights over the box?",
+        llm=model,
+        executor=executor,
         tools=static_registry().definitions(),
     )
 
@@ -243,10 +257,16 @@ def _scripted_endpoint(first_message: dict):
         for message in body["messages"]:
             for call in message.get("tool_calls") or []:
                 if call["id"] == "sig-call" and call.get("extra_content") != _SIG:
-                    return httpx.Response(400, json={"error": {
-                        "code": 400,
-                        "message": "Function call is missing a thought_signature in functionCall "
-                                   "parts."}})
+                    return httpx.Response(
+                        400,
+                        json={
+                            "error": {
+                                "code": 400,
+                                "message": "Function call is missing a thought_signature "
+                                "in functionCall parts.",
+                            }
+                        },
+                    )
         return httpx.Response(200, json=_completion(next(replies), total_tokens=5))
 
     return requests, httpx.Client(transport=httpx.MockTransport(handler))
@@ -266,13 +286,21 @@ def _run(model, executor):
 
 
 def _model(http_client, cls=ProviderExtrasChatOpenAI):
-    return cls(model="m", base_url="http://llm.test/v1", api_key="k", max_retries=0,
-               http_client=http_client)
+    return cls(
+        model="m",
+        base_url="http://llm.test/v1",
+        api_key="k",
+        max_retries=0,
+        http_client=http_client,
+    )
 
 
 def test_extra_content_is_replayed_on_the_next_request():
-    first = {"role": "assistant", "content": None,
-             "tool_calls": [_tool_call("sig-call", "flights", _SIG)]}
+    first = {
+        "role": "assistant",
+        "content": None,
+        "tool_calls": [_tool_call("sig-call", "flights", _SIG)],
+    }
     requests, client = _scripted_endpoint(first)
     executor = _Executor()
     result = _run(_model(client), executor)
@@ -286,16 +314,22 @@ def test_extra_content_is_replayed_on_the_next_request():
 
 def test_plain_chat_openai_drops_the_signature_and_the_endpoint_rejects_it():
     # The failure this class exists for: the stock client loses extra_content between turns.
-    first = {"role": "assistant", "content": None,
-             "tool_calls": [_tool_call("sig-call", "flights", _SIG)]}
+    first = {
+        "role": "assistant",
+        "content": None,
+        "tool_calls": [_tool_call("sig-call", "flights", _SIG)],
+    }
     _, client = _scripted_endpoint(first)
     with pytest.raises(Exception, match="thought_signature"):
         _run(_model(client, cls=ChatOpenAI), _Executor())
 
 
 def test_only_the_tool_call_that_carried_extra_content_gets_it_back():
-    first = {"role": "assistant", "content": None,
-             "tool_calls": [_tool_call("sig-call", "flights", _SIG), _tool_call("c2", "snapshots")]}
+    first = {
+        "role": "assistant",
+        "content": None,
+        "tool_calls": [_tool_call("sig-call", "flights", _SIG), _tool_call("c2", "snapshots")],
+    }
     requests, client = _scripted_endpoint(first)
     _run(_model(client), _Executor())
     calls = [m for m in requests[1]["messages"] if m["role"] == "assistant"][0]["tool_calls"]

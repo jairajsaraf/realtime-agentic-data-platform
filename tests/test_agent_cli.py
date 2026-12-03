@@ -24,6 +24,39 @@ requires_agent_extra = pytest.mark.skipif(
 _SDK_TOP_LEVEL = ("langchain", "langchain_core", "langchain_openai", "langgraph", "openai")
 
 
+def _agent_module_names():
+    return [
+        m
+        for m in sys.modules
+        if m.partition(".")[0] in (*_SDK_TOP_LEVEL, "rtdp")
+        and (m.partition(".")[0] != "rtdp" or m == "rtdp.agent" or m.startswith("rtdp.agent."))
+    ]
+
+
+@pytest.fixture(autouse=True)
+def _restore_agent_modules():
+    """Undo module-state changes made by the import-guard tests.
+
+    Those tests purge and half re-import ``rtdp.agent*`` and the SDK; monkeypatch restores only
+    the keys it recorded, so modules added during the test would leak into later tests.
+    Autouse fixtures tear down after monkeypatch, so this runs last.
+    """
+    import rtdp
+
+    before = {m: sys.modules[m] for m in _agent_module_names()}
+    attr = getattr(rtdp, "agent", None)
+    yield
+    for m in _agent_module_names():
+        if m not in before:
+            del sys.modules[m]
+    sys.modules.update(before)
+    if attr is None:
+        if hasattr(rtdp, "agent"):
+            del rtdp.agent
+    else:
+        rtdp.agent = attr
+
+
 def _block_agent_sdk(monkeypatch):
     """Simulate the missing [agent] extra even when it is installed (cf. _block_mcp_sdk).
 
@@ -137,8 +170,9 @@ def _answer_script():
     from langchain_core.messages.tool import tool_call
 
     return [
-        AIMessage(content="", tool_calls=[tool_call(name="flights", args={"icao24": "abc"},
-                                                     id="c1")]),
+        AIMessage(
+            content="", tool_calls=[tool_call(name="flights", args={"icao24": "abc"}, id="c1")]
+        ),
         AIMessage(content="There is 1 record for abc."),
     ]
 

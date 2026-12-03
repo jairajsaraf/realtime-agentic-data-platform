@@ -519,6 +519,39 @@ def test_stream_pre_run_failures_match_ask(backend):
         assert replies[0].json()["detail"]["code"] == "cooldown"
 
 
+class _SlowRelease:
+    """An admission lock whose release lags, so a stream that ends before freeing it is caught."""
+
+    def __init__(self):
+        self._lock = threading.Lock()
+
+    def acquire(self, blocking=True):
+        return self._lock.acquire(blocking)
+
+    def release(self):
+        time.sleep(0.3)
+        self._lock.release()
+
+    def locked(self):
+        return self._lock.locked()
+
+
+def test_stream_frees_admission_before_the_stream_ends(backend):
+    now = [0.0]
+    app = stream_app(backend, lambda *a, **kw: Result(), lambda: now[0])
+    endpoint = next(r.endpoint for r in app.routes if getattr(r, "path", "") == "/demo/ask/stream")
+    cells = dict(zip(endpoint.__code__.co_freevars, endpoint.__closure__, strict=True))
+    cells["admission"].cell_contents = _SlowRelease()  # the cell every route shares
+    with TestClient(app) as client:
+        statuses = []
+        for _ in range(2):
+            statuses.append(
+                client.post("/demo/ask/stream", headers=AUTH, json={"question": "q"}).status_code
+            )
+            now[0] += 11
+    assert statuses == [200, 200]
+
+
 def test_stream_quota_busy_and_unconfigured_match_ask(backend):
     now = [0.0]
     app = stream_app(backend, lambda *a, **kw: Result(), lambda: now[0])

@@ -865,11 +865,11 @@ def create_demo_app(backend: Backend, *, answer=None, clock=time.monotonic) -> F
                 except _ClientGone:
                     pass
             finally:
+                admission.release()  # before the stream ends, so the next question is not "busy"
                 try:
                     send(None)
                 except _ClientGone:
                     pass
-                admission.release()
 
         try:
             threading.Thread(

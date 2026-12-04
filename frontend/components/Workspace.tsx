@@ -167,7 +167,7 @@ export default function Workspace({ embedUrl, publicUrl }: {
   {/* DOM order puts the agent first after the static intro for keyboard users; the grid places it visually. */}
   <section className="dock" id="agent" ref={workspace} hidden={exploring} aria-labelledby="agent-title">
    <div className="panel-head"><h2 id="agent-title">Agent</h2><span className="badge">Read-only</span></div>
-   <p className="dock-intro">Answers by calling the read API as tools. Each answer lists the endpoints it called and, when the API reports one, the Iceberg snapshot id it read. It can propose fixes but never applies them.</p>
+   <p className="dock-intro">Answers by calling the read API as tools, plus a search of the project docs. Each answer lists the endpoints it called and, when the API reports one, the Iceberg snapshot id it read. It can propose fixes but never applies them.</p>
    <form onSubmit={ask} className="composer">
     <label htmlFor="question">What would you like to know?</label>
     <textarea id="question" maxLength={2000} required value={question} onChange={e => setQuestion(e.target.value)} aria-describedby="connection"/>

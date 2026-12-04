@@ -1,6 +1,7 @@
 # 2. The agent and the MCP server are HTTP clients of the read API
 
-Status: Accepted
+Status: Accepted. Amended by [ADR 0006](0006-gated-map-refresh-and-docs-search.md): the demo
+agent also has a docs search and an approval-gated map refresh.
 
 ## Context
 

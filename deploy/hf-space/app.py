@@ -732,6 +732,16 @@ def create_demo_app(backend: Backend, *, answer=None, clock=time.monotonic) -> F
             "event_time",
             "ingest_time",
             "source_name",
+            "origin_country",
+            "baro_altitude",
+            "geo_altitude",
+            "on_ground",
+            "velocity",
+            "vertical_rate",
+            "squawk",
+            "spi",
+            "position_source",
+            "category",
         )
         frame = {
             "snapshot_id": str(snapshot) if snapshot is not None else None,

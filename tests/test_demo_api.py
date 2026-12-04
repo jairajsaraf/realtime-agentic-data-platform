@@ -86,6 +86,10 @@ def test_status_and_map_share_actual_api_fixture(client, backend):
     assert frame["window"] == {"start": space.WINDOW_START, "end": space.WINDOW_END}
     assert {row["source_name"] for row in frame["observations"]} == {"opensky_synthetic_demo"}
     assert frame["snapshot_id"] == str(backend.call("/meta")["response"]["current_snapshot_id"])
+    assert {
+        "origin_country", "baro_altitude", "geo_altitude", "on_ground", "velocity", "vertical_rate",
+        "squawk", "spi", "position_source", "category",
+    } <= frame["observations"][0].keys()
 
 
 def test_map_reuses_shared_frame(client, backend):

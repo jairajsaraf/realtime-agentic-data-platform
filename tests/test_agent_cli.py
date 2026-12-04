@@ -248,6 +248,12 @@ def _seen(call):
     return "\n".join(str(m.content) for m in call)
 
 
+def test_cli_agent_memory_without_interactive_is_rejected(capsys):
+    # The guard runs before the optional-extra imports: no [agent] extra, API or model needed.
+    assert main(["agent", "--memory", "Q1 abc?"]) == 2
+    assert "--memory works only in interactive mode" in capsys.readouterr().err
+
+
 @requires_agent_extra
 def test_cli_agent_interactive_memory_shares_earlier_turns(monkeypatch, capsys):
     from langchain_core.messages import AIMessage

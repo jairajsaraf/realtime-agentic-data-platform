@@ -183,6 +183,12 @@ _AGENT_SDK_MODULES = {
 
 
 def _agent(settings: Settings, args: argparse.Namespace) -> int:
+    if args.memory and args.question and not args.interactive:
+        print(
+            "--memory works only in interactive mode: omit the question or pass --interactive.",
+            file=sys.stderr,
+        )
+        return 2
     try:
         from .agent.runtime import answer_question, build_http_client, build_llm_client
 

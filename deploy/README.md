@@ -5,8 +5,9 @@ a single host. **Nothing here provisions cloud resources or contains real secret
 
 > **Status: portable VM path; host retired.** The single-host topology described below ran on one
 > DigitalOcean droplet that is no longer running, so nothing in this folder is currently deployed
-> from it. The files stay as a portable VM path. The public demo is now the Hugging Face Space in
-> `hf-space/` (synthetic data only), deployed by the `deploy-space` CI job.
+> from it. The files stay as a portable VM path. The public demo is the Vercel frontend plus the
+> VM backend in `vps/` (live OpenSky), deployed by the `deploy-vps` CI job. The Hugging Face Space
+> in `hf-space/` (synthetic by default), deployed by `deploy-space`, is the fallback.
 
 > **VPS backend.** `vps/` runs the Space's `app.py` in live OpenSky mode on one VM (venv + systemd,
 > Caddy in front), deployed by the `deploy-vps` CI job. See RUNBOOK section M.
@@ -22,6 +23,8 @@ a single host. **Nothing here provisions cloud resources or contains real secret
   retired SSH deploy job invoked.
 - `hf-space/` — the Hugging Face Space (`app.py`, `requirements.txt`, the Space's own `README.md`) and
   the `deploy.sh` that the `deploy-space` CI job runs to push it.
+- `vps/` — the Oracle VM backend kit (venv + systemd + Caddy) that runs the Space's `app.py` in
+  live OpenSky mode, deployed by the `deploy-vps` CI job.
 - `.env.example` — placeholder environment; copy to a local, gitignored `.env` or inject via a
   secrets manager. Never commit a real `.env`.
 
@@ -161,8 +164,9 @@ All runtime config flows through the existing `RTDP_*` settings. Two equivalent 
 
 **Secret boundary:**
 
-- **GitHub `production` environment secrets** hold **only the Space deploy token** (`HF_TOKEN`) used
-  by the `deploy-space` job. (The SSH deploy credentials of the retired VM host are no longer used.)
+- **GitHub `production` environment secrets** hold `HF_TOKEN` (used by `deploy-space`) and
+  `VPS_SSH_KEY` and `VPS_KNOWN_HOSTS` (used by `deploy-vps`); the variables are `HF_SPACE_ID`,
+  `HF_USERNAME` and `VPS_HOST`. (The SSH deploy credentials of the retired host are no longer used.)
 - **Doppler** (on the host) injects the **app/runtime `RTDP_*`** secrets (plus `DD_API_KEY` and the
   MinIO/AWS credentials) into the containers via `doppler run -- docker compose ...`.
 
@@ -186,8 +190,8 @@ not overlap a `stream` commit.
 ## CI/CD
 
 GitHub Actions (`.github/workflows/ci.yml`) validates the image, publishes it on `main`, and deploys
-the demo Space on `main`. Image validation is kept separate from publishing, and publishing separate
-from deployment.
+both demo backends (the VM and the Space) on `main`. Image validation is kept separate from
+publishing, and publishing separate from deployment.
 
 - **`docker-smoke`** (every push + PR) — builds the image and runs `scripts/docker_smoke.sh`
   (file:// synthetic seed → `rtdp serve` → `/health` 200) plus a `docker compose config`
@@ -199,14 +203,18 @@ from deployment.
 - **`publish-image`** (push to `main` only; needs lint/unit + telemetry-otel + LocalStack integration + smoke) —
   builds and pushes `ghcr.io/<owner>/<repo>:<sha>` and `:latest` using the built-in
   `GITHUB_TOKEN` (`packages: write`). No external/cloud secret.
-- **`deploy-space`** (push to `main` only; needs lint/unit + LocalStack + smoke;
-  `environment: production`) — pushes `deploy/hf-space/` to the Hugging Face Space with plain git, no
-  third-party action. `deploy/hf-space/deploy.sh` stages the Space files, replaces the
+- **`deploy-space`** (push to `main` only; needs `test`, `agent-extra`, `telemetry-otel`,
+  `frontend`, `integration-localstack` and `docker-smoke`; `environment: production`) — pushes
+  `deploy/hf-space/` to the Hugging Face Space with plain git, no third-party action.
+  `deploy/hf-space/deploy.sh` stages the Space files, replaces the
   `__RTDP_COMMIT_SHA__` placeholder in `requirements.txt` with the commit being deployed, and does a
   normal fast-forward push (never forced). The token is sent as an HTTP basic-auth header through
   environment variables, so it never appears in a command line. It runs only after a human approves
   the `production` environment. It does not verify that the Space came up: the build runs on Hugging
   Face after the push, so check the Space's `/health` yourself before advertising a URL.
+- **`deploy-vps`** (push to `main` only; same `needs` list; `environment: production`) — SSH to the
+  Oracle VM, where a forced command runs `vps/host_update.sh` with the commit SHA. It does nothing
+  until the `VPS_HOST` variable is set. See RUNBOOK section M.
 - The earlier SSH `deploy` job, which targeted the retired VM host, was removed. `host_deploy.sh` and
   `bootstrap_host.sh` remain for the portable VM path below.
 
@@ -219,20 +227,23 @@ from deployment.
   add `HF_USERNAME` (the account the token belongs to; defaults to the owner part of `HF_SPACE_ID`).
 - GHCR packages are **private by default**; make the package public only if the image should be
   anonymously pullable.
+- For `deploy-vps`, add the `production` secrets `VPS_SSH_KEY` and `VPS_KNOWN_HOSTS` and the
+  variable `VPS_HOST`.
 - No other repository secrets are required beyond the existing `CODECOV_TOKEN`. The old
   `DEPLOY_SSH_*` secrets are no longer used and can be deleted.
 
 ### Manual approval flow
-The deploy job is wired but **gated**: on a push to `main` it queues against the `production`
+The deploy jobs are wired but **gated**: on a push to `main` they queue against the `production`
 environment and does nothing until a required reviewer approves it in the GitHub UI
 (**Actions → the run → Review deployments → Approve**). Nothing deploys from a PR or a feature
 branch, and CI provisions no infrastructure.
 
 ## Portable VM path (host retired)
 
-The rest of this file's CI notes describe the SSH deploy that CI no longer runs. They apply only if
-you wire your own SSH deploy to a new host: `host_deploy.sh` and `bootstrap_host.sh` still work for
-that, and `docker-smoke` still checks them.
+The notes below cover the retired E6 host's compose deploy (`host_deploy.sh`), which CI no longer
+runs. They apply only if you wire your own SSH deploy to a new host: `host_deploy.sh` and
+`bootstrap_host.sh` still work for that, and `docker-smoke` still checks them. The VM backend
+deploys through `deploy-vps` and `vps/host_update.sh` (RUNBOOK section M).
 
 ### Checkout alignment (host must match the approved commit)
 `host_deploy.sh` deploys the compose file and mounted config (`docker-compose.yml`,

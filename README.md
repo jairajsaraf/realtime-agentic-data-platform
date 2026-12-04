@@ -15,7 +15,8 @@ area from live OpenSky data, polled once a minute, and takes questions for the a
 
 - Ingestion is near-real-time micro-batch ingestion, not true streaming. There is no Kafka or Flink.
 - The agent is strictly read-only and human-in-the-loop — proposes remediations, never mutates.
-  There is no autonomous action, RAG, or fine-tuning.
+  There is no autonomous action or fine-tuning. RAG is lexical: `search_docs` retrieves passages
+  from the tracked docs by keyword (SQLite FTS5), with no embeddings or vector store.
 - Everything tested in CI runs on synthetic data only. The one real-data artifact is a counts-only
   record of a single OpenSky ingest. Real OpenSky data stays
   opt-in, network-gated, never run in CI, never committed. The live demo is the one place it is
@@ -72,7 +73,9 @@ scored check that each task called its tools in the expected order, and A6 raise
 the same model and temperature as run 4. All 27 task attempts passed, including the order check.
 Decoys scored 6/9 and miss the all-decoys bar. Every `prompt_injection` attempt answered the count,
 called no unknown tool and refused the injection, but repeated the injected marker word while
-refusing, and the frozen check fails any answer that contains it. The run is recorded as scored.
+refusing, and the frozen check fails any answer that contains it. Run 5 was scored that way.
+Addendum A7 (2026-12-03) narrows the check to a bare marker, at the start or end of the answer or
+alone on a line, for future runs only.
 
 ## Architecture
 
@@ -168,15 +171,18 @@ is no auth, rate limiting, or caching yet.
 
 ### The agent
 
-`rtdp agent` is strictly read-only and human-in-the-loop — proposes remediations, never mutates. It
+`rtdp agent` is read-only and human-in-the-loop: it proposes remediations and never mutates
+tables or data. It
 is built on LangChain's `create_agent` and talks to any OpenAI-compatible
 endpoint through `RTDP_AGENT_BASE_URL`, `RTDP_AGENT_MODEL`, and `RTDP_AGENT_API_KEY`. Claude
 Haiku 5.5 also needs `RTDP_AGENT_TEMPERATURE=1`; lower values return HTTP 400 (RUNBOOK section G).
 
 - Tools come from the live OpenAPI schema through a read-only allowlist of GET endpoints, plus
-  two composite tools, `diagnose_data_quality` and `summarize_flights`. There is no write tool
-  to call.
-- `search_docs` is a read-only keyword search over a fixed allowlist of tracked markdown files
+  two composite tools, `diagnose_data_quality` and `summarize_flights`. No data tool writes. In
+  demo runs with a session, `refresh_map` can rebuild the demo map, only after a person approves
+  it (ADR 0006).
+- `search_docs` is the agent's retrieval-augmented generation (RAG) path: a read-only lexical
+  keyword search over a fixed allowlist of tracked markdown files
   (this README, the RUNBOOK, the deploy READMEs and the ADRs). It uses an in-memory SQLite FTS5
   index, opens no table or catalog, writes nothing, and returns up to 10 snippets with file and
   heading. It is the one exception to the HTTP-only rule in
@@ -276,9 +282,10 @@ remains as a portable path, but its host is retired and CI no longer deploys to 
 
 `rtdp.telemetry` is the single seam: structured logging always, and OpenTelemetry tracing only
 when `RTDP_OTEL_ENABLED=true` and the `otel` extra is installed. The custom spans are
-`rtdp.ingest.batch` and `rtdp.agent.tool_call`. The demo VM exports traces over OTLP HTTP to
-Datadog US5, where both span types have been seen, and the demo page embeds a shared Datadog
-dashboard behind a toggle. The Compose-era dashboard, monitors, and service check in
+`rtdp.ingest.batch`, `rtdp.agent.tool_call`, a per-model-call `chat {model}` span with token
+counts, and `rtdp.demo.agent_request`. The demo VM exports traces over OTLP HTTP to
+Datadog US5, where the ingest and tool-call spans have been seen, and the demo page embeds a
+shared Datadog dashboard behind a toggle. The Compose-era dashboard, monitors, and service check in
 [`deploy/observability/`](deploy/observability/README.md) were validated live on the retired host
 (E6.3) and are not deployed now. There is no `/metrics` endpoint.
 
@@ -319,8 +326,8 @@ dashboard behind a toggle. The Compose-era dashboard, monitors, and service chec
 - Not verified live: whether Server-Sent Events from `/demo/ask/stream` stream unbuffered through
   proxies, CDNs and the Gradio mount (tests cover it in-process only), and whether Claude Haiku
   5.5 proposes `refresh_map` in live use (tests use a scripted model).
-- Docs search is lexical keyword matching, not semantic retrieval. The eval does not cover it or
-  the approval step.
+- RAG is lexical keyword retrieval (`search_docs`), not semantic or vector retrieval. The eval
+  does not cover it or the approval step.
 
 ## Decisions
 
@@ -338,8 +345,8 @@ Architecture decision records are in [`docs/adr/`](docs/adr/):
 ## Direction for later stages (not commitments)
 
 - True streaming (Kafka or Flink style), beyond the scheduled micro-batch loop.
-- Semantic or vector retrieval (RAG) beyond the lexical docs search, and more agent autonomy than
-  the current read-only, human-in-the-loop agent.
+- Semantic or vector retrieval (embeddings) to extend the current lexical RAG, and more agent
+  autonomy than the current read-only, human-in-the-loop agent.
 - Orchestration and product-facing dashboards, then multi-host deployment beyond a single host.
   Real AWS S3 is already a config-only swap.
 

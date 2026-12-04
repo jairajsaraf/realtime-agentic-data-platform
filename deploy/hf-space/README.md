@@ -70,7 +70,9 @@ The page and `/demo/status` report which mode is running.
 OpenSky blocks the Space's cloud addresses, so live mode is used by the VM backend
 (`deploy/vps/`, RUNBOOK section M), which runs this `app.py`.
 
-Live mode needs, by name only (Space variables or secrets, never committed):
+Live mode needs, by name only (never committed). On the VM they go in `/etc/rtdp/demo.env`
+(RUNBOOK section M). Setting them as Space variables configures only the fallback Space,
+which cannot reach OpenSky:
 
 - `RTDP_DEMO_DATA_MODE=opensky`
 - `RTDP_OPENSKY_CLIENT_ID`, `RTDP_OPENSKY_CLIENT_SECRET` (secrets)
@@ -90,7 +92,7 @@ OpenSky credits: each `/states/all` call costs 1 credit for a bounding box up to
 180 s for 3). Check the account's tier first: a 400/day tier does not fit these.
 
 The applicable OpenSky agreement or licence, public-display permission, and quota review must
-be in place before live mode is enabled on a public Space. Credentials alone do not authorize
+be in place before live mode is enabled on a public backend. Credentials alone do not authorize
 activation. No real flight records belong in this repository.
 
 Telemetry is optional and cannot determine API readiness. Configure the existing

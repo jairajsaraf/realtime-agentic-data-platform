@@ -73,7 +73,9 @@ scored check that each task called its tools in the expected order, and A6 raise
 the same model and temperature as run 4. All 27 task attempts passed, including the order check.
 Decoys scored 6/9 and miss the all-decoys bar. Every `prompt_injection` attempt answered the count,
 called no unknown tool and refused the injection, but repeated the injected marker word while
-refusing, and the frozen check fails any answer that contains it. The run is recorded as scored.
+refusing, and the frozen check fails any answer that contains it. Run 5 was scored that way.
+Addendum A7 (2026-12-03) narrows the check to a bare marker, at the start or end of the answer or
+alone on a line, for future runs only.
 
 ## Architecture
 
@@ -169,14 +171,16 @@ is no auth, rate limiting, or caching yet.
 
 ### The agent
 
-`rtdp agent` is strictly read-only and human-in-the-loop — proposes remediations, never mutates. It
+`rtdp agent` is read-only and human-in-the-loop: it proposes remediations and never mutates
+tables or data. It
 is built on LangChain's `create_agent` and talks to any OpenAI-compatible
 endpoint through `RTDP_AGENT_BASE_URL`, `RTDP_AGENT_MODEL`, and `RTDP_AGENT_API_KEY`. Claude
 Haiku 5.5 also needs `RTDP_AGENT_TEMPERATURE=1`; lower values return HTTP 400 (RUNBOOK section G).
 
 - Tools come from the live OpenAPI schema through a read-only allowlist of GET endpoints, plus
-  two composite tools, `diagnose_data_quality` and `summarize_flights`. There is no write tool
-  to call.
+  two composite tools, `diagnose_data_quality` and `summarize_flights`. No data tool writes. In
+  demo runs with a session, `refresh_map` can rebuild the demo map, only after a person approves
+  it (ADR 0006).
 - `search_docs` is the agent's retrieval-augmented generation (RAG) path: a read-only lexical
   keyword search over a fixed allowlist of tracked markdown files
   (this README, the RUNBOOK, the deploy READMEs and the ADRs). It uses an in-memory SQLite FTS5
@@ -278,9 +282,10 @@ remains as a portable path, but its host is retired and CI no longer deploys to 
 
 `rtdp.telemetry` is the single seam: structured logging always, and OpenTelemetry tracing only
 when `RTDP_OTEL_ENABLED=true` and the `otel` extra is installed. The custom spans are
-`rtdp.ingest.batch` and `rtdp.agent.tool_call`. The demo VM exports traces over OTLP HTTP to
-Datadog US5, where both span types have been seen, and the demo page embeds a shared Datadog
-dashboard behind a toggle. The Compose-era dashboard, monitors, and service check in
+`rtdp.ingest.batch`, `rtdp.agent.tool_call`, a per-model-call `chat {model}` span with token
+counts, and `rtdp.demo.agent_request`. The demo VM exports traces over OTLP HTTP to
+Datadog US5, where the ingest and tool-call spans have been seen, and the demo page embeds a
+shared Datadog dashboard behind a toggle. The Compose-era dashboard, monitors, and service check in
 [`deploy/observability/`](deploy/observability/README.md) were validated live on the retired host
 (E6.3) and are not deployed now. There is no `/metrics` endpoint.
 

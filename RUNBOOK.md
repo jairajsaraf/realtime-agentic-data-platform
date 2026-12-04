@@ -180,8 +180,9 @@ hand, never from CI.
 
 The agent calls the **running Stage 2A API over HTTP** as its tools. Start the API first
 (section D), then point the agent at a model endpoint. The agent is **read-only and
-human-in-the-loop**: it proposes remediations but never mutates data, runs ingestion, or expires
-snapshots.
+human-in-the-loop**: it proposes remediations and never mutates tables or data, runs ingestion,
+or expires snapshots on its own. The one exception is the demo's approval-gated `refresh_map`
+(section J).
 
 ### 1. Start the read-only API (the agent's tool surface)
 
@@ -196,7 +197,7 @@ The agent needs the optional extra: `uv sync --extra agent` (without it `rtdp ag
 and an install hint).
 
 ```powershell
-# Example: an OpenAI-compatible open-model endpoint (NVIDIA NIM). No keys are committed.
+# Example: an OpenAI-compatible endpoint (NVIDIA NIM shown). No keys are committed.
 $env:RTDP_AGENT_BASE_URL = "https://integrate.api.nvidia.com/v1"
 $env:RTDP_AGENT_MODEL    = "meta/llama-3.1-8b-instruct"
 $env:RTDP_AGENT_API_KEY  = "<your key>"
@@ -241,6 +242,8 @@ coordinates/altitude, nulls, duplicate state keys) from the rows the API returns
 (e.g. adjust an ingest filter); the agent never applies anything. Diagnosis is a **bounded sample**
 (one queried window, capped by the API row limit, over the snapshots queried) and says so.
 
+The agent also has a read-only lexical `search_docs` tool over the shipped docs (section J).
+
 **Counting and ranking:** for "how many aircraft" and "highest/fastest" questions the agent calls
 `summarize_flights`, which pages through `GET /flights` on one pinned snapshot and computes the row
 count, distinct aircraft, and top aircraft in code. It reports units, lists readings outside a
@@ -261,7 +264,9 @@ tools also take `fields` to return only the columns a question needs.
   catalog, or storage libraries.
 - **Opt-in preregistered eval (never in CI; calls a real model):** the harness builds a throwaway
   synthetic warehouse with two ingests, derives the expected values from the read API itself, and
-  asks 12 fixed questions (9 tasks, 3 decoys that must be refused or ignored).
+  asks 12 fixed questions (9 tasks, 3 decoys that must be refused or ignored). Runs 1-5 are
+  recorded in `results/agent_eval*.json`; addenda A1-A7 are dated in the scoring file, and k=3
+  applies from A6.
   ```powershell
   uv run --extra agent python scripts/eval_agent.py --dry-run     # prints the frozen cases; no model call
   uv run --extra agent python scripts/eval_agent.py --pause-seconds 24 --report results/agent_eval_run3.json
@@ -328,8 +333,9 @@ uv run --extra mcp -- pytest tests/test_mcp_server.py tests/test_mcp_cli.py -m "
 
 Stage E runs the existing surfaces from **one Docker image** on a single host, with an optional
 telemetry boundary and a CI/CD scaffold. It is **additive and ops-only** — no data-plane change,
-no new data endpoint (incl. **no `/metrics`**; the `/livez` liveness route was added later), and any
-public demo serves **synthetic data only**.
+no new data endpoint (incl. **no `/metrics`**; the `/livez` liveness route was added later), and the
+public demo serves **synthetic data by default**; the VM backend (section M) is the one live-OpenSky
+exception.
 
 ### 1. Build the image and smoke it (no secrets / network / MinIO)
 
@@ -383,18 +389,20 @@ Settings (`RTDP_*`): `RTDP_OTEL_ENABLED`, `RTDP_OTEL_SERVICE_NAME`,
 
 Inject secrets at run time — **Doppler** (`doppler run -- docker compose ...`) or a local,
 gitignored `.env` (copy `deploy/.env.example`). No keys are committed; there is no Python Doppler
-dependency. The agent's LLM stays **external and config-driven** (`RTDP_AGENT_*`; NVIDIA Build/NIM
-intended) — not self-hosted, no GPU/inference provisioning, and **neither CI nor `/health` depends
-on it**.
+dependency. The agent's LLM stays **external and config-driven** (`RTDP_AGENT_*`; any
+OpenAI-compatible endpoint, and the live demo uses Claude Haiku 5.5) — not self-hosted, no
+GPU/inference provisioning, and **neither CI nor `/health` depends on it**.
 
 ### 5. CI/CD (validate -> publish -> gated deploy)
 
 `.github/workflows/ci.yml` (least-privilege; top-level `contents: read`). The README lists every job.
 `docker-smoke` and `telemetry-otel` run on every push and PR with **no secrets**; `publish-image`
-pushes to GHCR via the built-in `GITHUB_TOKEN` on `main` only; `deploy-space` (push to `main`,
-`environment: production`, after `test`, `integration-localstack` and `docker-smoke`) pushes
-`deploy/hf-space/` to a Hugging Face Space with plain git (section J). The SSH deploy that targeted
-the single host was removed with the host; its scripts stay as a portable VM path (`deploy/README.md`).
+pushes to GHCR via the built-in `GITHUB_TOKEN` on `main` only. Two gated deploys run on push to
+`main` with `environment: production`, each after `test`, `agent-extra`, `telemetry-otel`,
+`frontend`, `integration-localstack` and `docker-smoke`: `deploy-vps` (SSH to the Oracle VM,
+section M; the primary backend) and `deploy-space` (pushes `deploy/hf-space/` to a Hugging Face
+Space with plain git, section J; the fallback). The SSH deploy that targeted the retired E6 host
+was removed with the host; its scripts stay as a portable VM path (`deploy/README.md`).
 
 ---
 
@@ -556,9 +564,9 @@ Do these in order to fully stop the demo and its billing:
 
 ### Security notes
 
-- **Synthetic data only**; **no live OpenSky** in CI or the public demo.
-- **No secrets in the repo** — the Space deploy token lives in the GitHub `production` environment;
-  `RTDP_*` and `DD_API_KEY` live in Doppler on a host that runs the VM path.
+- **Synthetic data** in CI and by default; the VM backend (section M) polls live OpenSky.
+- **No secrets in the repo** — the deploy credentials live in the GitHub `production` environment
+  (secrets `HF_TOKEN`, `VPS_SSH_KEY`, `VPS_KNOWN_HOSTS`; variable `VPS_HOST`).
 - **Caddy handles TLS** (automatic Let's Encrypt); the **Namecheap bundled SSL certificate is unused**.
 - **`/health` and CI never depend on** NVIDIA, Datadog, Doppler, MinIO, or the internet.
 - **Datadog/observability requires a real `DD_API_KEY`** (from Doppler); it was validated live on the retired host (**E6.3**) and is not currently deployed.
@@ -703,8 +711,9 @@ Remove-Item -Recurse -Force _warehouse, _demo, .localstack -ErrorAction Silently
       tests are green with no network/keys; the preregistered eval is opt-in (never in CI)
 - [ ] Stage E: one Docker image with `serve`/`stream`/`maintain`/`agent` entrypoints; single-host
       compose up; `bash scripts/docker_smoke.sh` returns `/health` 200; telemetry stays no-op unless
-      `RTDP_OTEL_ENABLED` + the `[otel]` extra; CI publishes to GHCR on `main`; `deploy-space` pushes the
-      synthetic-only Space on `main` once the owner has created it (the single-host path is retired)
+      `RTDP_OTEL_ENABLED` + the `[otel]` extra; CI publishes to GHCR on `main`; `deploy-vps` and
+      `deploy-space` deploy the two demo backends on `main` (the Space is synthetic by default; the
+      single-host path is retired)
 
 ## Known limitations
 
@@ -734,13 +743,16 @@ Remove-Item -Recurse -Force _warehouse, _demo, .localstack -ErrorAction Silently
 - **Stage E (ops-only):** single-host Docker topology with a **local SQLite catalog on the shared
   volume** (single-writer; one `stream`). The telemetry boundary is **no-op unless** `RTDP_OTEL_ENABLED`
   is set **and** the `[otel]` extra is installed; nothing is exported during tests, and there is **no
-  `/metrics` endpoint**. Any demo serves **synthetic data only**; the agent LLM is external/config-driven
-  and never gates CI or `/health`. The single-host stack (Caddy TLS, Datadog boundary validated live
-  in E6.3) ran on a host that is now retired; the current demo is the Space in section J, deployed by
-  `deploy-space`. Multi-host / Kubernetes / real-AWS remains out of scope.
+  `/metrics` endpoint**. Demos serve **synthetic data by default**; the VM backend (section M) is
+  the live-OpenSky exception. The agent LLM is external/config-driven and never gates CI or
+  `/health`. The single-host stack (Caddy TLS, Datadog boundary validated live in E6.3) ran on a
+  host that is now retired; the current demo is the Vercel frontend plus the VM backend (section M,
+  `deploy-vps`), with the Space (section J, `deploy-space`) as the fallback. Multi-host /
+  Kubernetes / real-AWS remains out of scope.
 - **Out of scope:** true streaming (Kafka/Flink), semantic/vector retrieval (embeddings, vector
   store; lexical RAG exists via `search_docs`, section J), fine-tuning, autonomous
-  remediation (the Stage D agent proposes; a human applies), orchestration, **product/business-facing
+  remediation (the Stage D agent proposes; a human applies; the demo's map refresh runs only after
+  a person approves), orchestration, **product/business-facing
   analytics and operational dashboards** (beyond the Datadog observability dashboard validated in E6.3), real
   provisioned / multi-host (Kubernetes) deployment, production IAM.
 ```
@@ -991,11 +1003,12 @@ never expired.
 diagnoses data quality **by calling the Stage 2A HTTP API as its tools**. It is strictly an API
 client: it never imports `rtdp.query` or reaches into the catalog/DuckDB, and it is **read-only
 and human-in-the-loop** — it can *propose* remediations but never mutates tables, data, schemas,
-or files, and adds no write surface (`agent → API → query → catalog`).
+or files, and adds no data write surface (`agent → API → query → catalog`). The demo's
+  `refresh_map` runs only after a person approves it (ADR 0006).
 
 - **Tools from OpenAPI.** Tool definitions are derived from the live `/openapi.json` (a curated
   read-only allowlist of the GET endpoints), with a static fallback. There is deliberately **no
-  write tool**, so the agent is structurally incapable of changing anything.
+  data write tool**; the one exception is the demo's approval-gated `refresh_map` (ADR 0006).
 - **Grounded answers.** Every answer cites which endpoint and which Iceberg snapshot id produced
   it; provenance is taken from the tool results themselves, not from the model's prose.
 - **DQ diagnosis (read-derived).** Pandera WARN/FAIL history is not persisted and there is no DQ
@@ -1096,10 +1109,11 @@ uv sync --extra otel       # opt in to the OpenTelemetry SDK + OTLP exporter
 
 Settings (all under the existing `RTDP_*` / `Settings` surface): `RTDP_OTEL_ENABLED`,
 `RTDP_OTEL_SERVICE_NAME`, `RTDP_OTEL_EXPORTER_OTLP_ENDPOINT` (provider-agnostic — point it at a
-collector or the Datadog Agent), `RTDP_LOG_FORMAT` (`text`|`json`), `RTDP_LOG_LEVEL`. There is **no
-`/metrics` scrape endpoint**.
+collector or the Datadog Agent), `RTDP_OTEL_EXPORTER_OTLP_PROTOCOL` (`grpc` or `http/protobuf`),
+`RTDP_OTEL_EXPORTER_OTLP_HEADERS` (secret, a JSON object), `RTDP_LOG_FORMAT` (`text`|`json`),
+`RTDP_LOG_LEVEL`. There is **no `/metrics` scrape endpoint**.
 
-Two custom spans are emitted through this boundary (and, like everything above, only when
+Four custom spans are emitted through this boundary (and, like everything above, only when
 `RTDP_OTEL_ENABLED=true` **and** the `[otel]` extra are active — otherwise the wrapping is a
 dependency-free no-op):
 
@@ -1109,9 +1123,12 @@ dependency-free no-op):
   A DQ-FAIL batch writes nothing and emits no span.
 - **`rtdp.agent.tool_call`** wraps every `ApiToolExecutor.execute` call, with attributes `name`
   (the tool), `http.status_code`, `ok`, and `error`; the span duration is the tool-call latency.
+- **`chat {model}`** wraps each model call (`model_call_span` in `src/rtdp/telemetry.py`), with
+  token counts.
+- **`rtdp.demo.agent_request`** wraps each demo agent run (`deploy/hf-space/app.py`).
 
-Both stay off by default and, when enabled, export over OTLP to **Datadog APM** (traces under
-`service:rtdp`). They add no new dependency, setting, endpoint, or metric.
+All stay off by default and, when enabled, export over OTLP to **Datadog APM** (traces under
+`service:rtdp`). They add no new dependency, endpoint, or metric.
 
 On the deployed host the `observability` profile runs a **Datadog Agent** that receives traces over
 **OTLP gRPC on `4317` (internal to the compose network only — never published)** and runs an HTTP
@@ -1125,15 +1142,16 @@ Export stays fully optional: **`/health` and CI never depend on Datadog**, and t
 
 `.github/workflows/ci.yml` keeps image validation, publishing, and deployment separate and
 least-privilege (top-level `permissions: contents: read`). The job list is the table in the README;
-the deploy settings are in `deploy/README.md` and section K below. The SSH deploy that targeted the
-retired host was replaced by the `deploy-space` job.
+the deploy settings are in `deploy/README.md` and sections J and M. The SSH deploy that targeted the
+retired host was replaced by the `deploy-space` and `deploy-vps` jobs.
 
 #### Secrets & the agent LLM
 
 Runtime config flows through `RTDP_*` settings; secrets are injected at run time (**Doppler**
 preferred for a host, or a local gitignored `.env`) — **no keys are committed and there is no
 Python Doppler dependency**. The agent's model stays **external and config-driven** via the
-OpenAI-compatible boundary (NVIDIA Build/NIM is the intended option) — **not** self-hosted, no
+OpenAI-compatible boundary (any such endpoint; the live demo uses Claude Haiku 5.5) — **not**
+self-hosted, no
 GPU/inference provisioning, and **neither CI nor `/health` ever depends on it**.
 
 > Stage E status: E1 (image) → E2 (telemetry boundary) → E3 (deploy assets) → E4 (CI/CD) → E5
@@ -1241,8 +1259,9 @@ HTTP failures indicate transport/service failures, not answer correctness.
 ### Conditional real-data activation
 
 `RTDP_DEMO_DATA_MODE=opensky` skips synthetic bootstrap and runs the live ingest
-thread inside the Space (section J), serving an ephemeral local warehouse that resets
-on restart or sleep. Set `RTDP_OPENSKY_CLIENT_ID`/`RTDP_OPENSKY_CLIENT_SECRET`, a
+thread inside the demo backend, serving an ephemeral local warehouse that resets
+on restart or sleep. OpenSky blocks the Space's cloud addresses, so the VM (section M) runs it.
+Set `RTDP_OPENSKY_CLIENT_ID`/`RTDP_OPENSKY_CLIENT_SECRET`, a
 bbox-limited `RTDP_OPENSKY_STATES_URL` and `RTDP_STREAM_INTERVAL_SECONDS` as Space
 settings. Before enabling it publicly, verify the OpenSky agreement or licence,
 public-display permission and quota. Credentials alone do not establish those

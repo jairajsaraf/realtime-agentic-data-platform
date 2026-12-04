@@ -232,8 +232,10 @@ of a monitor that was never created.
 
 - **No Terraform** — plain JSON/YAML, intentionally reviewable in a PR.
 - **Custom spans** (when `RTDP_OTEL_ENABLED=true` + the `[otel]` extra): `rtdp.ingest.batch`
-  (ingestion lag + row counts) and `rtdp.agent.tool_call` (tool name/status/latency) surface in APM
-  under `service:rtdp` on host `rtdp-demo`. `/health` and CI never depend on this.
+  (ingestion lag + row counts), `rtdp.agent.tool_call` (tool name/status/latency), a per-model-call
+  `chat {model}` span with token counts, and `rtdp.demo.agent_request`. On the retired host they
+  surfaced in APM under `service:rtdp` on host `rtdp-demo`; the demo exports under
+  `service:rtdp-demo` (top of this file). `/health` and CI never depend on this.
 - The app exports OTLP traces under `service:rtdp` (see `RTDP_OTEL_SERVICE_NAME`) to the Datadog Agent
   on host `rtdp-demo`, which forwards to Datadog **US5**.
 - **Metric names the assets assume** (confirm in the US5 UI before relying on them): request rate uses

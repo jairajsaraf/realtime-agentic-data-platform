@@ -42,7 +42,7 @@ async function reply<T>(response: Response): Promise<T> {
     return body;
 }
 const suggestions = ["How many distinct aircraft are represented in the data?", "What observations are available for DEMO03?", "Are there data-quality issues? Propose fixes without applying them."];
-const pipeline = [["Iceberg lakehouse", "Catalog-backed bronze table"], ["Read API", "Read-only FastAPI over the table"], ["Micro-batch ingestion", "Near-real-time appends, not streaming"], ["Agent", "Calls the read API as its tools"], ["Operations", "Docker image, OpenTelemetry spans"]];
+const pipeline = [["Iceberg lakehouse", "Catalog-backed bronze table"], ["Read API", "Read-only FastAPI over the table"], ["Micro-batch ingestion", "Near-real-time appends, not streaming"], ["Agent", "Calls the read API as its tools, plus a docs search"], ["Operations", "Docker image, OpenTelemetry spans"]];
 const SESSION_KEY = "rtdp-demo-session";
 const store = (id?: string | null) => { try { if (id) sessionStorage.setItem(SESSION_KEY, id); else if (id === null) sessionStorage.removeItem(SESSION_KEY); return sessionStorage.getItem(SESSION_KEY); } catch { return null; } };
 const utc = (seconds: number | null) => seconds === null ? "Unknown" : new Date(seconds * 1000).toISOString().slice(11, 19);
@@ -167,7 +167,7 @@ export default function Workspace({ embedUrl, publicUrl }: {
   {/* DOM order puts the agent first after the static intro for keyboard users; the grid places it visually. */}
   <section className="dock" id="agent" ref={workspace} hidden={exploring} aria-labelledby="agent-title">
    <div className="panel-head"><h2 id="agent-title">Agent</h2><span className="badge">Read-only</span></div>
-   <p className="dock-intro">Answers by calling the read API as tools, plus a search of the project docs. Each answer lists the endpoints it called and, when the API reports one, the Iceberg snapshot id it read. It can propose fixes but never applies them.</p>
+   <p className="dock-intro">Answers by calling the read API as tools, plus a search of the project docs. Each answer lists the endpoints it called and, when the API reports one, the Iceberg snapshot id it read. It can propose fixes or a map refresh; nothing runs unless you approve it.</p>
    <form onSubmit={ask} className="composer">
     <label htmlFor="question">What would you like to know?</label>
     <textarea id="question" maxLength={2000} required value={question} onChange={e => setQuestion(e.target.value)} aria-describedby="connection"/>

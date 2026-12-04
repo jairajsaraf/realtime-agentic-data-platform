@@ -44,9 +44,9 @@ The agent requires the existing `[agent]` extra and `RTDP_AGENT_BASE_URL`,
 `rtdp[agent,otel]` at the approved commit SHA. Model calls happen on the server,
 with four turns, eight tool calls, a thirty-second model-call timeout and a
 100-row DQ cap. Questions are bounded to 2,000 characters; one run is admitted
-at a time with a ten-second cooldown and no queue. There are no automatic model
-retries and no paid fallback. Configure an unbilled provider project for free-only
-usage; cooldown is a capacity control, not a monetary guarantee.
+at a time with a ten-second cooldown, at most 60 runs per hour per process and no queue.
+There are no automatic model retries and no paid fallback. Configure an unbilled provider
+project for free-only usage; cooldown is a capacity control, not a monetary guarantee.
 
 The map resolves a snapshot before reading at most five API pages, caches the
 shared frame for thirty seconds, and marks capped reads partial. Partial samples
@@ -66,6 +66,9 @@ warehouse the in-process read API serves. No remote read API is involved. The wa
 ephemeral: data resets whenever the Space restarts or sleeps. Every 10 successful appends
 the thread expires old Iceberg snapshots, keeping the newest `expire_retain_last` (default 10).
 The page and `/demo/status` report which mode is running.
+
+OpenSky blocks the Space's cloud addresses, so live mode is used by the VM backend
+(`deploy/vps/`, RUNBOOK section M), which runs this `app.py`.
 
 Live mode needs, by name only (Space variables or secrets, never committed):
 

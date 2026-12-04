@@ -1264,7 +1264,8 @@ thread inside the demo backend, serving an ephemeral local warehouse that resets
 on restart or sleep. OpenSky blocks the Space's cloud addresses, so the VM (section M) runs it.
 Set `RTDP_OPENSKY_CLIENT_ID`/`RTDP_OPENSKY_CLIENT_SECRET`, a
 bbox-limited `RTDP_OPENSKY_STATES_URL` and `RTDP_STREAM_INTERVAL_SECONDS` in the VM's
-`/etc/rtdp/demo.env` (section M); as Space settings they reach only the fallback Space. Before enabling it publicly, verify the OpenSky agreement or licence,
+`/etc/rtdp/demo.env` (section M); as Space settings they reach only the fallback Space.
+Before enabling it publicly, verify the OpenSky agreement or licence,
 public-display permission and quota. Credentials alone do not establish those
 permissions. If a window exceeds the bounded read cap, display sampled
 observations without current-fleet claims. Source timestamps determine freshness,

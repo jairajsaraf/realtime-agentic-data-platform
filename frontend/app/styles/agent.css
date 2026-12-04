@@ -1,0 +1,45 @@
+/* Agent dock */
+.dock-intro { font-size:14px; color:var(--dim) }
+.composer { display:grid; gap:10px }
+/* Desktop dock scrolls; keep the composer pinned so a long answer never hides Ask agent.
+   With the tool log open it scrolls away, so the answer, its sources and the log fit in the dock together. */
+@media (min-width:861px) {
+  .composer { position:sticky; top:-14px; z-index:2; margin-top:-14px; padding:14px 0 12px; background:var(--panel); border-bottom:1px solid var(--rule) }
+  .dock:has(.evidence[open]) .composer { position:static }
+}
+.composer label { font-weight:600; font-size:14px }
+.composer textarea { width:100%; min-height:96px; resize:vertical; padding:10px 12px; border:1px solid var(--rule); border-radius:6px; background:var(--ground); line-height:1.45 }
+.suggestions { display:flex; flex-wrap:wrap; gap:6px }
+.suggestions button { padding:4px 10px; border:1px solid var(--rule); border-radius:999px; background:transparent; font-size:13px }
+.suggestions button[aria-pressed="true"] { border-color:var(--teal); color:var(--teal); background:var(--hover) }
+.composer-footer { display:flex; align-items:center; justify-content:space-between; gap:12px }
+.connection { font-size:13px; color:var(--dim); display:flex; gap:8px; align-items:baseline }
+.connection::before { content:""; flex:none; width:8px; height:8px; border-radius:50%; background:var(--amber); transform:translateY(-1px) }
+.connection.ok::before { background:var(--teal) }
+.retry { justify-self:start }
+.error { font-size:14px; padding:8px 10px; border-radius:4px; background:var(--error-bg); color:var(--error-ink) }
+
+/* Answer card */
+.speaker { font-size:12px; font-weight:600; color:var(--dim) }
+.asked { justify-self:end; max-width:90%; display:grid; gap:2px; padding:8px 12px; border:1px solid var(--rule); border-radius:10px 10px 2px 10px; background:var(--hover); font-size:14px; overflow-wrap:anywhere }
+.answer { display:grid; gap:10px; border-top:2px solid var(--teal); padding-top:12px }
+.answer-copy { font-size:16px; line-height:1.55; white-space:pre-wrap; overflow-wrap:anywhere }
+.sources { display:flex; flex-wrap:wrap; align-items:baseline; gap:6px 10px }
+.sources-label { font-size:12px; font-weight:600; color:var(--teal) }
+.sources ul { display:flex; flex-wrap:wrap; gap:6px; min-width:0 }
+.chip { display:inline-flex; flex-wrap:wrap; align-items:center; gap:6px; max-width:100%; padding:3px 8px 3px 3px; border:1px solid var(--rule); border-radius:6px; background:var(--ground); font-size:12px }
+.chip b { font:600 11px/1 var(--font-data),monospace; padding:4px 5px; border-radius:4px; background:var(--teal); color:var(--panel) }
+.chip code { font-family:var(--font-data),monospace; overflow-wrap:anywhere }
+.chip .snap { padding-left:6px; border-left:1px solid var(--rule); color:var(--dim); overflow-wrap:anywhere }
+.none,.meta { font-size:12px; color:var(--dim) }
+.evidence summary { width:fit-content; cursor:pointer; color:var(--signal); font-size:14px; font-weight:500 }
+.term { margin-top:8px; border-radius:6px; overflow:hidden; background:var(--term); color:var(--term-ink) }
+.term-bar { padding:6px 12px; border-bottom:1px solid #ffffff14; color:var(--term-dim); font:12px var(--font-data),monospace }
+/* Bounded so an opened tool log fits under the sticky composer and scrolls inside itself. */
+.term-body { max-height:min(360px,30dvh); overflow:auto; padding:10px 12px }
+.term-entry + .term-entry { margin-top:10px }
+.term-line { font:13px/1.6 var(--font-data),monospace }
+.term-prompt { color:var(--term-key) }
+.term-line strong { color:#fff; font-weight:600 }
+.term pre { margin:2px 0 0 14px; font:12px/1.55 var(--font-data),monospace; white-space:pre-wrap; overflow-wrap:anywhere }
+.evidence .fine-print { margin-top:6px }

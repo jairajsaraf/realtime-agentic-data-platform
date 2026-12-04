@@ -1,0 +1,8 @@
+.detail { border-top:1px solid var(--rule); padding-top:12px }
+.detail-id { display:flex; align-items:baseline; gap:10px; margin-bottom:10px }
+.detail-id strong { font-size:22px; font-weight:600; color:var(--amber); line-height:1.1 }
+.detail-id .data { color:var(--dim) }
+.detail dl { display:grid; grid-template-columns:1fr 1fr; gap:8px 12px }
+.detail dl .wide { grid-column:1/-1 }
+.detail dt { font-size:12px; color:var(--dim) }
+.detail dd { font-size:14px; overflow-wrap:anywhere }

@@ -176,8 +176,16 @@ Haiku 5.5 also needs `RTDP_AGENT_TEMPERATURE=1`; lower values return HTTP 400 (R
 - Tools come from the live OpenAPI schema through a read-only allowlist of GET endpoints, plus
   two composite tools, `diagnose_data_quality` and `summarize_flights`. There is no write tool
   to call.
+- `search_docs` is a read-only keyword search over a fixed allowlist of tracked markdown files
+  (this README, the RUNBOOK, the deploy READMEs and the ADRs). It uses an in-memory SQLite FTS5
+  index, opens no table or catalog, writes nothing, and returns up to 10 snippets with file and
+  heading. It is the one exception to the HTTP-only rule in
+  [ADR 0002](docs/adr/0002-agent-and-mcp-are-http-clients-of-the-read-api.md), and it is
+  registered only when the docs are present. The demo backends (VM and Space) get the tool because
+  the tracked docs ship inside the installed package.
 - Every answer is followed by a `Sources:` line naming the endpoint and snapshot id of each tool
-  call. The line is built from the tool results, never from the model's text.
+  call; a docs search is listed as `agent:search_docs`, with no snapshot. The line is built from
+  the tool results, never from the model's text.
 - A run is bounded by a model-turn budget and a tool-call budget. LangChain's limit middleware
   enforces them, with small hooks that keep the pre-rewrite behaviour. Golden transcripts recorded
   before the rewrite pin that behaviour.
@@ -221,6 +229,21 @@ The live demo at <https://rtdp-aviation.vercel.app> has two parts:
   through the read API's routes, in-process. The agent runs on Claude Haiku 5.5 through
   Anthropic's OpenAI-compatible endpoint, set only through the `RTDP_AGENT_*` settings, and it
   stays read-only. Admission is capped at 60 model runs per hour per backend process.
+
+Conversation memory is opt-in. A client sends an `X-Demo-Session` header, the server issues a
+random id and returns it in the same header, and the client sends it back on the next question.
+Each session has its own in-process LangGraph saver, so one conversation cannot read another's
+history, and nothing is persisted. A session expires after 30 minutes idle, a backend process
+keeps at most 50, a conversation allows 10 questions, and the model sees at most the 4 earlier
+questions. Without the header every question is independent.
+
+Runs with a session also get a `refresh_map` tool. It only proposes rebuilding the map from the
+latest table snapshot. LangChain's `HumanInTheLoopMiddleware` pauses the run and the response
+carries a `proposal`. `POST /demo/ask/decision` with `approve` rebuilds the map once through the
+read API, and `reject` runs nothing. A proposal expires after 300 s and can be decided once. The
+Vercel route `/api/ask/decision` forwards the decision, and the agent panel shows a card with
+Approve and Reject buttons. No table data changes. The decision is
+[ADR 0006](docs/adr/0006-gated-map-refresh-and-docs-search.md).
 
 The same app also deploys to a Hugging Face Space, kept as a fallback backend that can run on
 synthetic data. OpenSky blocks requests from the Space's cloud addresses, which is why live
@@ -291,6 +314,13 @@ dashboard behind a toggle. The Compose-era dashboard, monitors, and service chec
 - The live demo runs on one VM with a temporary warehouse: its data resets on every restart and
   deploy, and it covers one bounding box. The WAF rule and the hourly model-run cap limit use, but
   they are not authentication.
+- Demo conversations and pending approvals live in process memory only. A restart or deploy loses
+  them, including a proposal awaiting a decision. This is by design.
+- Not verified live: whether Server-Sent Events from `/demo/ask/stream` stream unbuffered through
+  proxies, CDNs and the Gradio mount (tests cover it in-process only), and whether Claude Haiku
+  5.5 proposes `refresh_map` in live use (tests use a scripted model).
+- Docs search is lexical keyword matching, not semantic retrieval. The eval does not cover it or
+  the approval step.
 
 ## Decisions
 
@@ -302,12 +332,14 @@ Architecture decision records are in [`docs/adr/`](docs/adr/):
 4. [Micro-batch ingestion and a synthetic-only demo on Hugging Face Spaces](docs/adr/0004-microbatch-and-synthetic-demo-on-hf-spaces.md)
    (demo part superseded by ADR 0005)
 5. [Live demo: a Vercel frontend and a single-VM backend with live OpenSky data](docs/adr/0005-live-demo-vercel-frontend-and-vm-backend.md)
+6. [Gated map refresh and docs search in the demo agent](docs/adr/0006-gated-map-refresh-and-docs-search.md)
+   (amends ADR 0002)
 
 ## Direction for later stages (not commitments)
 
 - True streaming (Kafka or Flink style), beyond the scheduled micro-batch loop.
-- Retrieval (RAG) and vector search, and more agent autonomy than the current read-only,
-  human-in-the-loop agent.
+- Semantic or vector retrieval (RAG) beyond the lexical docs search, and more agent autonomy than
+  the current read-only, human-in-the-loop agent.
 - Orchestration and product-facing dashboards, then multi-host deployment beyond a single host.
   Real AWS S3 is already a config-only swap.
 

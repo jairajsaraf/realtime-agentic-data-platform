@@ -17,13 +17,25 @@ Both agent and map read the same API-backed warehouse. The fixed window is
 is opt-in; see below.
 
 The Gradio page retains the read-API inspection controls. A surrounding FastAPI
-application exposes `GET /demo/status`, `GET /demo/map`, and `POST /demo/ask` for
-the separate frontend. All three require `Authorization: Bearer <token>` matching
+application exposes `GET /demo/status`, `GET /demo/map`, `POST /demo/ask`, and
+`POST /demo/ask/decision` for the separate frontend. Every `/demo` route, including the stream
+route below, requires `Authorization: Bearer <token>` matching
 `RTDP_DEMO_SERVICE_TOKEN`; missing configuration disables access. Store the token
 only in server environments, never in browser configuration.
 `POST /demo/ask/stream` (same auth and limits) streams the run as Server-Sent Events:
 tool calls, tool results and draft answer text as they happen, then one `done` with the
 same body as `/demo/ask`, or `error`. `/demo/ask` stays as the fallback.
+Sessions are opt-in. Send `X-Demo-Session` on `/demo/ask` or `/demo/ask/stream`; the server
+returns a random id in the same header, and each session keeps its own in-process history
+(30 minutes idle, 50 sessions, 10 questions, 4 earlier questions visible to the model).
+Runs with a session get a `refresh_map` tool that only proposes rebuilding the map. The
+response is incomplete with a `proposal`, and `POST /demo/ask/decision` with
+`{"proposal_id": "...", "decision": "approve" | "reject"}` resumes it. Approve rebuilds the
+map once; reject runs nothing. A proposal expires after 300 s and is decided once. Sessions and
+pending proposals live in process memory, so a restart loses them. The demo backends (VM and
+Space) get the `search_docs` tool because the tracked docs ship inside the installed package.
+Not verified live: whether the stream passes unbuffered through proxies, CDNs and the Gradio
+mount, and whether the live model proposes `refresh_map`.
 Status checks read-API `/health`; an unavailable read API returns HTTP 503.
 Model configuration is reported separately and does not determine data readiness.
 

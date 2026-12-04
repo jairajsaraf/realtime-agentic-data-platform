@@ -1004,7 +1004,7 @@ diagnoses data quality **by calling the Stage 2A HTTP API as its tools**. It is 
 client: it never imports `rtdp.query` or reaches into the catalog/DuckDB, and it is **read-only
 and human-in-the-loop** — it can *propose* remediations but never mutates tables, data, schemas,
 or files, and adds no data write surface (`agent → API → query → catalog`). The demo's
-  `refresh_map` runs only after a person approves it (ADR 0006).
+`refresh_map` runs only after a person approves it (ADR 0006).
 
 - **Tools from OpenAPI.** Tool definitions are derived from the live `/openapi.json` (a curated
   read-only allowlist of the GET endpoints), with a static fallback. There is deliberately **no
@@ -1128,7 +1128,8 @@ dependency-free no-op):
 - **`rtdp.demo.agent_request`** wraps each demo agent run (`deploy/hf-space/app.py`).
 
 All stay off by default and, when enabled, export over OTLP to **Datadog APM** (traces under
-`service:rtdp`). They add no new dependency, endpoint, or metric.
+`service:rtdp`, or `service:rtdp-demo` from the demo backend).
+They add no new dependency, endpoint, or metric.
 
 On the deployed host the `observability` profile runs a **Datadog Agent** that receives traces over
 **OTLP gRPC on `4317` (internal to the compose network only — never published)** and runs an HTTP

@@ -8,8 +8,8 @@ const card = "border-[color:var(--rule)] bg-[var(--panel)] dark:border-[color:va
 const text = (t: string, tone = "text-[color:var(--ink)]") => <span className={tone}>{t}</span>;
 const icon = (i: React.ReactNode) => <span className="text-[color:var(--teal)]">{i}</span>;
 
-// Spans fill two full rows of three on desktop: 2+1, then 1+1+1.
 const icons = [<IconDatabase size={18} />, <IconApi size={18} />, <IconRobot size={18} />, <IconMapPin size={18} />, <IconShieldCheck size={18} />];
+// Spans fill two full rows of three on desktop: 2+1, then 1+1+1.
 const spans = ["md:col-span-2", "", "", "", ""];
 
 export default function PlatformGrid() {

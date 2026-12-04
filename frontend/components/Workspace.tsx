@@ -20,6 +20,7 @@ export default function Workspace({ embedUrl, publicUrl }: {
     const aircraft = data.aircraft.find(a => a.observation.icao24 === selected) ?? data.aircraft[0];
     const current = aircraft?.observation.icao24 ?? null;
     useEffect(() => { const timer = setInterval(() => setClock(Date.now()), 15000); return () => clearInterval(timer); }, []);
+    // The chart leads at every width, so narrow screens poll too while the chart is on screen.
     useEffect(() => { let stopped = false, inFlight = false, failures = 0, timer: ReturnType<typeof setTimeout> | undefined; const controller = new AbortController(); const visible = () => document.visibilityState === "visible" && !!mapRegion.current && mapRegion.current.getBoundingClientRect().bottom > 0; async function update() { if (stopped || inFlight || !visible())
         return; inFlight = true; try {
         const value = await reply<MapFrame>(await fetch("/api/map", { cache: "no-store", signal: controller.signal }));

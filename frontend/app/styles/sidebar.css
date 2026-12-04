@@ -3,10 +3,8 @@
 .fleet-list button { display:flex; width:100%; justify-content:space-between; align-items:center; padding:6px 10px; border:0; border-left:3px solid transparent; border-radius:0 4px 4px 0; background:transparent; text-align:left; font-size:14px }
 .fleet-list button:hover { background:var(--hover) }
 .fleet-list button.on { background:var(--hover); border-left-color:var(--amber); font-weight:600 }
-.fl-name { font-weight:500 }
 .aircraft-select { display:grid; gap:4px; font-size:13px; font-weight:500 }
 .aircraft-select select { min-height:36px; padding:4px 8px; border:1px solid var(--rule); border-radius:6px; background:var(--ground) }
-.notice { font-size:13px; padding:8px 10px; border-radius:4px; background:var(--notice-bg); color:var(--notice-ink) }
 @media (max-width:860px) {
   .fleet-list { display:flex; flex-wrap:wrap; gap:6px }
   .fleet-list li { flex:none }

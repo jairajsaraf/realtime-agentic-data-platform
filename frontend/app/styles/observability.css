@@ -3,6 +3,7 @@
 .feed-list li { display:grid; grid-template-columns:auto minmax(0,1fr) auto auto; gap:10px; align-items:baseline; padding:4px 0; border-bottom:1px solid var(--rule); font-size:13px }
 .feed-list li.on .fl-name { color:var(--amber); font-weight:600 }
 .feed-list li > span:nth-child(3) { color:var(--dim) }
+/* The 260px rail is too narrow for coordinates in the feed; the selected aircraft's detail still shows them. */
 @media (min-width:861px) and (max-width:1180px) { .feed-list li > span:nth-child(3) { display:none } }
 
 .observability { border-top:1px solid var(--rule); padding-top:12px }

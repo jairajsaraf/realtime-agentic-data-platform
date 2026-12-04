@@ -1,6 +1,6 @@
 {
-  "generated_utc": "2026-12-04T02:09:59+00:00",
-  "commit_sha": "035c01f872f044e67c54328d78aacd52e71ffae5",
+  "generated_utc": "2026-12-04T03:32:05+00:00",
+  "commit_sha": "57266be73a6acccb18602415963a6566fe65edc3",
   "working_tree_dirty": false,
   "commit_note": "generated at commit_sha and committed afterwards; the sha names the code that was measured, not the commit that holds this file",
   "machine": {
@@ -13,22 +13,22 @@
     "ruff": {
       "exit_code": 0,
       "passed": true,
-      "seconds": 0.974
+      "seconds": 0.909
     },
     "pytest": {
       "command": "pytest -m 'not localstack' (uv --extra agent)",
       "exit_code": 0,
-      "seconds": 100.753,
-      "tests": 621,
+      "seconds": 84.467,
+      "tests": 622,
       "failures": 0,
       "errors": 0,
       "skipped": 49,
-      "passed": 572
+      "passed": 573
     },
     "synthetic_ingest": {
       "command": "rtdp ingest --source synthetic --rows 50",
       "exit_code": 0,
-      "seconds": 6.286,
+      "seconds": 3.323,
       "rows_in_batch": 54,
       "dq_status": "PASS",
       "dq_failure_cases": 0,
@@ -39,7 +39,7 @@
     "dq_gate_demo": {
       "command": "rtdp ingest --source synthetic --inject-failures",
       "exit_code": 1,
-      "seconds": 4.273,
+      "seconds": 3.545,
       "dq_status": "FAIL",
       "dq_failure_cases": 3,
       "rows_written": 0,
@@ -47,7 +47,7 @@
     },
     "serve_probe": {
       "command": "rtdp serve (probed over HTTP on a loopback port)",
-      "seconds_to_livez": 2.581,
+      "seconds_to_livez": 2.569,
       "livez_status": 200,
       "health_status": 200,
       "health_ok": true,

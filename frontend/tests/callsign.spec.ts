@@ -7,6 +7,10 @@ const n = { UAL: "United Airlines" };
 test("a padded lowercase callsign trims, upper-cases and takes the airline name", () => {
   expect(callsignGroup(" ual123 ", n).label).toBe("United Airlines · UAL");
 });
+test("the default names file resolves real airline names", () => {
+  expect(callsignGroup("UAL1").label).toBe("United Airlines · UAL");
+  expect(callsignGroup("DAL1").label).toBe("Delta Air Lines · DAL");
+});
 test("an unknown prefix falls back to the code", () => {
   expect(callsignGroup("UAL123", {}).label).toBe("ICAO Prefix UAL");
 });
@@ -15,7 +19,7 @@ test("flight number length: five characters after the prefix is a prefix group, 
   expect(callsignGroup("UAL123456", {}).kind).toBe("other");
 });
 test("registration-like, bare prefix and demo callsigns are other", () => {
-  for (const c of ["N123AB", "UAL", "DEMO03"]) {
+  for (const c of ["N123AB", "UAL", "DEMO03", "123ABC"]) {
     const g = callsignGroup(c, n);
     expect(g.kind).toBe("other");
     expect(g.label).toBe("Other Callsigns");

@@ -180,7 +180,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Shell syntax check (deploy scripts)
-        run: bash -n deploy/host_deploy.sh deploy/bootstrap_host.sh deploy/tests/test_deploy_modes.sh
+        run: for f in deploy/host_deploy.sh deploy/bootstrap_host.sh deploy/tests/test_deploy_modes.sh; do bash -n "$f" || exit 1; done
       - name: Deploy-mode logic tests (mocked docker + doppler; no network/Docker)
         run: bash deploy/tests/test_deploy_modes.sh
       - name: Build image

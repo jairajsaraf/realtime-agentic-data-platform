@@ -724,10 +724,11 @@ Remove-Item -Recurse -Force _warehouse, _demo, .localstack -ErrorAction Silently
   **cannot compact / rewrite or delete data files** in this build. Data-file compaction is a
   true-engine (e.g. Spark) concern, intentionally **not faked** here — a direct consequence of the
   Stage 1 pyiceberg/no-JVM trade-off.
-- **Stage D agent:** consumes the read API only (no direct catalog/query/DuckDB access);
-  read-only and human-in-the-loop (proposes remediations, never applies them). DQ diagnosis is
-  re-derived from API responses — bounded by the queried window, the API row limit, and available
-  snapshots (Pandera WARN/FAIL history is not persisted). Live model calls are opt-in and
+- **Stage D agent:** reads data through the read API only (no direct catalog/query/DuckDB
+  access); its one other read is `search_docs`, a keyword search over the tracked markdown
+  (ADR 0006). Read-only and human-in-the-loop (proposes remediations, never applies them). DQ
+  diagnosis is re-derived from API responses — bounded by the queried window, the API row limit,
+  and available snapshots (Pandera WARN/FAIL history is not persisted). Live model calls are opt-in and
   config-driven (`RTDP_AGENT_*`); unit tests use a scripted chat model. Recorded eval runs and what
   they do and do not show are in `results/` and the README.
 - **Stage E (ops-only):** single-host Docker topology with a **local SQLite catalog on the shared
@@ -1210,7 +1211,9 @@ and runs an outer FastAPI demo transport. Its
 from Stage 2A. `POST /demo/ask/stream` streams the same run as Server-Sent Events
 (tool calls, tool results and draft answer text as they happen, then one `done` with the
 same body as `/demo/ask`, or `error`) under the same auth and limits; `/demo/ask` stays as
-the fallback. Core `/health` and `/livez` retain their original semantics.
+the fallback. `POST /demo/ask/decision` approves or rejects a proposed map refresh, and an
+optional `X-Demo-Session` header keeps a short conversation; both are described in section J.
+Core `/health` and `/livez` retain their original semantics.
 Install the existing `[agent,otel]` extras using the deployed commit's SHA pin.
 
 Default `RTDP_DEMO_DATA_MODE=synthetic` seeds five synthetic aircraft with 155

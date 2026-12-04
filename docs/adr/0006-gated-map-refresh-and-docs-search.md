@@ -24,9 +24,9 @@ the map while a person stays in control, and answers to how-to questions from th
   and the response carries a `proposal`. `POST /demo/ask/decision` approves or rejects it. Approve
   rebuilds the map once through the read API. Reject runs nothing. A proposal expires after 300 s
   and can be decided once. While one is pending, the session refuses new questions.
-- Add `search_docs`, a read-only lexical search over a fixed allowlist of tracked markdown files. It
-  uses an in-memory SQLite FTS5 index, opens no table or catalog, and writes no file or database.
-  It is the one read that does not go through the read API.
+- Add `search_docs`, the agent's RAG path: a read-only lexical search over a fixed allowlist of
+  tracked markdown files. It uses an in-memory SQLite FTS5 index, opens no table or catalog, and
+  writes no file or database. It is the one read that does not go through the read API.
 
 ## Consequences
 
@@ -43,4 +43,4 @@ the map while a person stays in control, and answers to how-to questions from th
 - Not verified: whether Server-Sent Events from `/demo/ask/stream` stream unbuffered through
   proxies, CDNs and the Gradio mount (tests cover it in-process only), and whether Claude Haiku 5.5
   proposes `refresh_map` in live use (tests use a scripted model).
-- Docs search is keyword matching, not semantic retrieval.
+- The agent's RAG is lexical (keyword) retrieval, not semantic or vector retrieval.

@@ -15,7 +15,8 @@ area from live OpenSky data, polled once a minute, and takes questions for the a
 
 - Ingestion is near-real-time micro-batch ingestion, not true streaming. There is no Kafka or Flink.
 - The agent is strictly read-only and human-in-the-loop — proposes remediations, never mutates.
-  There is no autonomous action, RAG, or fine-tuning.
+  There is no autonomous action or fine-tuning. RAG is lexical: `search_docs` retrieves passages
+  from the tracked docs by keyword (SQLite FTS5), with no embeddings or vector store.
 - Everything tested in CI runs on synthetic data only. The one real-data artifact is a counts-only
   record of a single OpenSky ingest. Real OpenSky data stays
   opt-in, network-gated, never run in CI, never committed. The live demo is the one place it is
@@ -176,7 +177,8 @@ Haiku 5.5 also needs `RTDP_AGENT_TEMPERATURE=1`; lower values return HTTP 400 (R
 - Tools come from the live OpenAPI schema through a read-only allowlist of GET endpoints, plus
   two composite tools, `diagnose_data_quality` and `summarize_flights`. There is no write tool
   to call.
-- `search_docs` is a read-only keyword search over a fixed allowlist of tracked markdown files
+- `search_docs` is the agent's retrieval-augmented generation (RAG) path: a read-only lexical
+  keyword search over a fixed allowlist of tracked markdown files
   (this README, the RUNBOOK, the deploy READMEs and the ADRs). It uses an in-memory SQLite FTS5
   index, opens no table or catalog, writes nothing, and returns up to 10 snippets with file and
   heading. It is the one exception to the HTTP-only rule in
@@ -319,8 +321,8 @@ dashboard behind a toggle. The Compose-era dashboard, monitors, and service chec
 - Not verified live: whether Server-Sent Events from `/demo/ask/stream` stream unbuffered through
   proxies, CDNs and the Gradio mount (tests cover it in-process only), and whether Claude Haiku
   5.5 proposes `refresh_map` in live use (tests use a scripted model).
-- Docs search is lexical keyword matching, not semantic retrieval. The eval does not cover it or
-  the approval step.
+- RAG is lexical keyword retrieval (`search_docs`), not semantic or vector retrieval. The eval
+  does not cover it or the approval step.
 
 ## Decisions
 
@@ -338,8 +340,8 @@ Architecture decision records are in [`docs/adr/`](docs/adr/):
 ## Direction for later stages (not commitments)
 
 - True streaming (Kafka or Flink style), beyond the scheduled micro-batch loop.
-- Semantic or vector retrieval (RAG) beyond the lexical docs search, and more agent autonomy than
-  the current read-only, human-in-the-loop agent.
+- Semantic or vector retrieval (embeddings) to extend the current lexical RAG, and more agent
+  autonomy than the current read-only, human-in-the-loop agent.
 - Orchestration and product-facing dashboards, then multi-host deployment beyond a single host.
   Real AWS S3 is already a config-only swap.
 

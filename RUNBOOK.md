@@ -738,7 +738,8 @@ Remove-Item -Recurse -Force _warehouse, _demo, .localstack -ErrorAction Silently
   and never gates CI or `/health`. The single-host stack (Caddy TLS, Datadog boundary validated live
   in E6.3) ran on a host that is now retired; the current demo is the Space in section J, deployed by
   `deploy-space`. Multi-host / Kubernetes / real-AWS remains out of scope.
-- **Out of scope:** true streaming (Kafka/Flink), RAG/vector search, fine-tuning, autonomous
+- **Out of scope:** true streaming (Kafka/Flink), semantic/vector retrieval (embeddings, vector
+  store; lexical RAG exists via `search_docs`, section J), fine-tuning, autonomous
   remediation (the Stage D agent proposes; a human applies), orchestration, **product/business-facing
   analytics and operational dashboards** (beyond the Datadog observability dashboard validated in E6.3), real
   provisioned / multi-host (Kubernetes) deployment, production IAM.

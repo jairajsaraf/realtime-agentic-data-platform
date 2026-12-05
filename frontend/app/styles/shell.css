@@ -1,5 +1,5 @@
 * { box-sizing:border-box }
-body { margin:0; background:var(--ground); color:var(--ink); font:15px/1.55 var(--font-ui),"Red Hat Text","Segoe UI",Arial,sans-serif }
+body { margin:0; background:var(--ground); color:var(--ink); font:15px/1.55 var(--font-ui),"Segoe UI",Arial,sans-serif }
 h1,h2,h3,h4,p,dl,dd,ol,ul { margin:0 }
 ol,ul { padding:0; list-style:none }
 button,textarea,select,input { font:inherit; color:inherit }
@@ -7,7 +7,7 @@ a { color:var(--signal); text-underline-offset:3px }
 button { cursor:pointer }
 button:disabled { cursor:default; opacity:.55 }
 button:focus-visible,a:focus-visible,textarea:focus-visible,select:focus-visible,summary:focus-visible,[tabindex]:focus-visible {
-  outline:2px solid var(--signal); outline-offset:2px }
+  outline:2px solid var(--focus); outline-offset:2px }
 [hidden] { display:none!important }
 .data { font-family:var(--font-data),Consolas,monospace; font-size:.86em; font-variant-numeric:tabular-nums }
 
@@ -24,7 +24,7 @@ button:focus-visible,a:focus-visible,textarea:focus-visible,select:focus-visible
 .topbar nav { display:flex; gap:4px }
 .topbar nav a { padding:6px 10px; border-radius:6px; color:var(--ink); text-decoration:none; font-size:14px; font-weight:500 }
 .topbar nav a:hover { background:var(--hover) }
-.topbar nav a[aria-current="page"] { background:var(--paper-3); box-shadow:inset 0 -2px 0 var(--accent) }
+.topbar nav a[aria-current="page"] { background:var(--paper-3); box-shadow:inset 0 -2px 0 var(--accent-deep) }
 .topbar-menu { display:none; margin-left:auto; position:relative }
 .topbar-menu summary { cursor:pointer; padding:6px 12px; border:1px solid var(--rule); border-radius:6px; font-size:14px; font-weight:500; list-style:none }
 .topbar-menu summary::-webkit-details-marker { display:none }

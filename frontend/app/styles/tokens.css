@@ -1,4 +1,4 @@
-/* Furrow tokens. Light is the default; data-mode (set before paint by lib/theme.ts) selects dark. */
+/* Furrow tokens. Light is the default; data-mode (set before paint by lib/theme-script.ts) selects dark. */
 :root {
   --paper:oklch(96% .011 85); --paper-2:oklch(99.5% .005 85); --paper-3:oklch(92% .016 85);
   --ink:oklch(18% .006 60); --ink-2:oklch(28% .008 60); --muted:oklch(44% .012 60); --rule:oklch(88% .013 85);

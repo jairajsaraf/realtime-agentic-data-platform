@@ -11,24 +11,25 @@ type Selection = { id: string; from: "list" | "map" | "select" };
 export default function Workspace() {
     const [exploring, setExploring] = useState(false), [frame, setFrame] = useState<MapFrame | null>(null), [mapError, setMapError] = useState(""), [selection, setSelection] = useState<Selection | null>(null), [clock, setClock] = useState(Date.now()), [mapTick, setMapTick] = useState(0), [announce, setAnnounce] = useState("");
     const exploreButton = useRef<HTMLButtonElement>(null), mapTitle = useRef<HTMLHeadingElement>(null), mapRegion = useRef<HTMLDivElement>(null);
-    // Focus handed back after the card closes; focus inside the card is tracked because a removed node fires no blur.
-    const focusAfterClose = useRef<string | null | undefined>(undefined), focusInCard = useRef(false);
+    // Focus handed back after the card closes. The element holding focus is captured when a frame arrives because a removed node fires no blur.
+    const focusAfterClose = useRef<string | null | undefined>(undefined), closeToSelect = useRef(false), focusedBeforeFrame = useRef<Element | null>(null);
     const selectedId = selection?.id ?? null;
     const data = useMemo(() => frame ? deriveAircraft(frame, clock, selectedId) : { aircraft: [], markerLimited: false, observedAircraft: 0 }, [frame, clock, selectedId]);
     const aircraft = selectedId ? data.aircraft.find(a => a.observation.icao24 === selectedId) : undefined;
     const select = useCallback((id: string, from: Selection["from"]) => setSelection({ id, from }), []);
     const selectFromList = useCallback((id: string) => select(id, "list"), [select]);
     const close = useCallback(() => {
-        focusAfterClose.current = selection?.from === "select" ? undefined : selection ? selection.id : undefined;
+        closeToSelect.current = selection?.from === "select";
+        focusAfterClose.current = closeToSelect.current ? null : selection ? selection.id : undefined;
         setSelection(null);
     }, [selection]);
     useEffect(() => { const timer = setInterval(() => setClock(Date.now()), 15000); return () => clearInterval(timer); }, []);
-    useEffect(() => { const track = (e: FocusEvent) => { focusInCard.current = e.target instanceof Element && !!e.target.closest(".card"); }; document.addEventListener("focusin", track); return () => document.removeEventListener("focusin", track); }, []);
     // The chart leads at every width, so narrow screens poll too while the chart is on screen.
     useEffect(() => { let stopped = false, inFlight = false, failures = 0, timer: ReturnType<typeof setTimeout> | undefined; const controller = new AbortController(); const visible = () => document.visibilityState === "visible" && !!mapRegion.current && mapRegion.current.getBoundingClientRect().bottom > 0; async function update() { if (stopped || inFlight || !visible())
         return; inFlight = true; try {
         const value = await reply<MapFrame>(await fetch("/api/map", { cache: "no-store", signal: controller.signal }));
         if (!stopped) {
+            focusedBeforeFrame.current = document.activeElement?.closest(".card, #aircraft-list li") ?? null;
             setFrame(value);
             setMapError("");
             setClock(Date.now());
@@ -50,23 +51,25 @@ export default function Workspace() {
         void update(); } document.addEventListener("visibilitychange", visibility); const observer = new IntersectionObserver(visibility); if (mapRegion.current)
         observer.observe(mapRegion.current); return () => { stopped = true; controller.abort(); if (timer)
         clearTimeout(timer); observer.disconnect(); document.removeEventListener("visibilitychange", visibility); }; }, [exploring, mapTick]);
-    // A new frame without the selected aircraft closes its card; focus falls back to the list when it was in the card.
-    useEffect(() => { if (selection && frame && !aircraft) { if (focusInCard.current) document.getElementById("aircraft-list")?.focus(); focusInCard.current = false; setSelection(null); } }, [selection, frame, aircraft]);
-    useEffect(() => { if (selection || focusAfterClose.current === undefined) return; const id = focusAfterClose.current; focusAfterClose.current = undefined; const el = id ? document.querySelector<HTMLElement>(`#aircraft-list [data-icao24="${id}"]`) : null; (el ?? document.getElementById("aircraft-list"))?.focus(); }, [selection]);
+    // A frame that removes the focused row or card would drop focus to the page; hand it to the list instead.
+    useEffect(() => { const gone = focusedBeforeFrame.current; focusedBeforeFrame.current = null; if (gone && !gone.isConnected && document.activeElement === document.body) document.getElementById("aircraft-list")?.focus(); }, [frame]);
+    // A new frame without the selected aircraft closes its card.
+    useEffect(() => { if (selection && frame && !aircraft) setSelection(null); }, [selection, frame, aircraft]);
+    useEffect(() => { if (selection || focusAfterClose.current === undefined) return; const id = focusAfterClose.current, toSelect = closeToSelect.current; focusAfterClose.current = undefined; closeToSelect.current = false; const el = id ? document.querySelector<HTMLElement>(`#aircraft-list [data-icao24="${id}"]`) : null; if (toSelect) document.querySelector<HTMLElement>(".aircraft-select select")?.focus(); if (!toSelect || document.activeElement === document.body) (el ?? document.getElementById("aircraft-list"))?.focus(); }, [selection]);
     // Keyed on the selection only: a poll or clock tick must not announce again or scroll the page back to the card.
-    const latest = useRef(aircraft); latest.current = aircraft;
+    const latest = useRef(aircraft); useEffect(() => { latest.current = aircraft; });
     useEffect(() => { if (selection?.from !== "list" || !latest.current) return; setAnnounce(`Showing details for ${name(latest.current.observation)}`); if (window.matchMedia("(max-width:1099px)").matches) document.querySelector(".card")?.scrollIntoView({ block: "nearest" }); }, [selection]);
-    useEffect(() => { if (exploring)
-        mapTitle.current?.focus(); function escape(e: KeyboardEvent) { if (e.key !== "Escape") return; if (exploring) {
+    useEffect(() => { if (exploring) mapTitle.current?.focus(); }, [exploring]);
+    useEffect(() => { function escape(e: KeyboardEvent) { if (e.key !== "Escape") return; const t = e.target; const typing = t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)); if (exploring) {
         setExploring(false);
         exploreButton.current?.focus();
-    } else if (selection) close(); } document.addEventListener("keydown", escape); return () => document.removeEventListener("keydown", escape); }, [exploring, selection, close]);
+    } else if (selection && !typing) close(); } document.addEventListener("keydown", escape); return () => document.removeEventListener("keydown", escape); }, [exploring, selection, close]);
     const toggleMap = useCallback(() => { setExploring(v => !v); if (exploring)
         exploreButton.current?.focus(); }, [exploring]);
     const onApproved = useCallback(() => setMapTick(t => t + 1), []);
     return <>
- <h1 className="sr-only">Live Map</h1>
  <main id="content" className={`console ${exploring ? "exploring" : ""}`}>
+  <h1 className="sr-only">Live Map</h1>
   <AircraftList aircraft={data.aircraft} selected={selectedId} onSelect={selectFromList} emptyMessage={mapError || (!frame ? "Waiting for observation data…" : "No valid positions in this window.")}>
    {frame?.mode !== "opensky" && <p className="notice">Demo data is synthetic: 5 aircraft and 155 observations. Real OpenSky data is not used in this demo.</p>}
    {frame?.partial && <p className="notice">Partial read: sampled historical observations, not current fleet state.</p>}

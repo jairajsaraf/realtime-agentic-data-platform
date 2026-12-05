@@ -2,7 +2,8 @@ import { useSyncExternalStore } from "react";
 
 export type ThemeMode = "light" | "dark";
 import { THEME_KEY } from "./theme-script";
-export { THEME_KEY };
+import { themeScript } from "./theme-script";
+export { THEME_KEY, themeScript };
 
 function subscribe(onChange: () => void) {
   const observer = new MutationObserver(onChange);

@@ -99,3 +99,29 @@ test("the card does not cover the Explore select", async ({ page }) => {
   await expect(page.locator(".card")).toBeVisible();
   await page.getByLabel("Select aircraft").click({ trial: true });
 });
+
+test("a selected list row removed by a poll hands focus to the list", async ({ page }) => {
+  let reads = 0;
+  await page.route("https://tile.openstreetmap.org/**", route => route.abort());
+  await page.route("**/api/status", route => route.fulfill({ json: { status: "ready", mode: "synthetic", model_configured: true, busy: false } }));
+  await page.route("**/api/map", route => route.fulfill({ json: frame(reads++ === 0 ? [demo03] : [row("f00009", "DEMO09", 40, -5)]) }));
+  await page.clock.install();
+  await page.goto("/");
+  await page.locator('[data-icao24="f00003"]').click();
+  await expect(page.locator(".card")).toBeVisible();
+  await page.clock.fastForward(31000);
+  await expect(page.locator(".card")).toHaveCount(0);
+  await expect(page.locator("#aircraft-list")).toBeFocused();
+});
+
+test("closing a card opened from the Explore select returns focus to the select", async ({ page }) => {
+  await mocks(page);
+  await page.goto("/");
+  await page.getByRole("button", { name: "Explore map" }).first().click();
+  const select = page.locator(".aircraft-select select");
+  await select.selectOption("f00003");
+  await expect(page.locator(".card")).toBeVisible();
+  await page.getByRole("button", { name: "Close" }).click();
+  await expect(page.locator(".card")).toHaveCount(0);
+  await expect(select).toBeFocused();
+});

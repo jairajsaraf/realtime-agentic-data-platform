@@ -3,6 +3,7 @@ import { test, expect, type Page } from "@playwright/test";
 const row = (icao24: string, callsign: string, latitude: number, longitude: number) => ({ icao24, callsign, latitude, longitude, true_track: 60, time_position: 1793276100, last_contact: 1793276100, event_time: "2026-10-29T12:15:00Z", ingest_time: "2026-10-29T12:15:00Z", source_name: "opensky_synthetic" });
 const frame = (observations: unknown[]) => ({ snapshot_id: "6939771386946905263", mode: "synthetic", partial: false, window: { start: "2026-10-29T12:00:00Z", end: "2026-10-29T12:15:00Z" }, observations });
 const mixed = [row("a00001", "UAL1", 50.1, 3.1), row("a00002", "UAL2", 50.2, 3.3), row("a00003", "AAL1", 50.3, 3.5), row("a00004", "N123AB", 50.4, 3.7), row("a00005", "", 50.5, 3.9), row("a00006", "BAW1", 50.6, 4.1)];
+const padded = [...mixed, row("a00007", " ual9 ", 50.7, 4.3)];
 const demo = [row("f00003", "DEMO03", 50.8, 3.6), row("f00004", "DEMO04", 50.9, 3.9)];
 
 async function mocks(page: Page, observations: unknown[] = mixed) {
@@ -77,6 +78,33 @@ test("filter matches callsign case-insensitively and opens the group", async ({ 
   await expect(headers(page)).toHaveCount(1);
   await expect(headers(page)).toHaveAttribute("aria-expanded", "true");
   await expect(page.locator("#aircraft-list [data-icao24]")).toHaveCount(2);
+  await expect(page.locator("#aircraft-list .count")).toHaveText("2 of 6");
+  await expect(headers(page)).toHaveAttribute("aria-disabled", "true");
+  await find.fill("");
+  await expect(page.locator("#aircraft-list .count")).toHaveText("6");
+  await expect(headers(page).first()).not.toHaveAttribute("aria-disabled", "true");
+});
+
+test("a padded lowercase callsign matches an uppercase query", async ({ page }) => {
+  await mocks(page, padded);
+  await page.goto("/");
+  await page.getByLabel("Find callsign or ICAO24").fill("UAL9");
+  await expect(page.locator('#aircraft-list [data-icao24="a00007"]')).toBeVisible();
+});
+
+test("a poll that adds a group keeps the lone open group open", async ({ page }) => {
+  let reads = 0;
+  await page.route("https://tile.openstreetmap.org/**", route => route.abort());
+  await page.route("**/api/status", route => route.fulfill({ json: { status: "ready", mode: "synthetic", model_configured: true, busy: false } }));
+  await page.route("**/api/map", route => route.fulfill({ json: frame(reads++ === 0 ? demo : [...demo, row("a00001", "UAL1", 50.1, 3.1)]) }));
+  await page.clock.install();
+  await page.goto("/");
+  await expect(headers(page)).toHaveCount(1);
+  await expect(headers(page)).toHaveAttribute("aria-expanded", "true");
+  await page.clock.fastForward(31000);
+  await expect(headers(page)).toHaveCount(2);
+  await expect(headers(page).filter({ hasText: "United Airlines" })).toHaveAttribute("aria-expanded", "false");
+  await expect(headers(page).filter({ hasNotText: "United Airlines" })).toHaveAttribute("aria-expanded", "true");
 });
 
 test("filter matches an ICAO24 fragment", async ({ page }) => {
@@ -106,14 +134,14 @@ test("header clicks during a filter do not change the restored state", async ({ 
   await headers(page).nth(1).click();
   const find = page.getByLabel("Find callsign or ICAO24");
   await find.fill("aal");
-  await headers(page).first().click();
+  await headers(page).first().click({ force: true }); // aria-disabled headers fail Playwright actionability
   await find.fill("");
   await expect(headers(page).nth(1)).toHaveAttribute("aria-expanded", "true");
 });
 
-test("no horizontal overflow at 390 px with a group open", async ({ page }) => {
+for (const width of [390, 375]) test(`no horizontal overflow at ${width} px with a group open`, async ({ page }) => {
   await mocks(page);
-  await page.setViewportSize({ width: 390, height: 844 });
+  await page.setViewportSize({ width, height: 844 });
   await page.goto("/");
   await headers(page).first().click();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);

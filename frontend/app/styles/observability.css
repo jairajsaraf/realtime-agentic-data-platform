@@ -13,11 +13,9 @@
 .obs-card dt { color:var(--dim) }
 .obs-card dd { text-align:right; overflow-wrap:anywhere }
 .feed .panel-head { margin-bottom:8px }
-.feed-wrap { overflow-x:auto }
 .feed-table { width:100%; border-collapse:collapse; font-size:14px }
-.feed-table th, .feed-table td { text-align:left; padding:6px 10px 6px 0; border-bottom:1px solid var(--rule); font-weight:400 }
+.feed-table th, .feed-table td { text-align:left; padding:6px 8px 6px 0; overflow-wrap:anywhere; border-bottom:1px solid var(--rule); font-weight:400 }
 .feed-table thead th { color:var(--dim); font-size:13px }
-.feed-table tr.on .fl-name { color:var(--amber); font-weight:600 }
 .obs-header { display:flex; justify-content:space-between; align-items:center; gap:12px }
 .obs-header h2 { margin-bottom:2px }
 .obs-header small { font-size:13px; color:var(--dim) }
@@ -29,3 +27,4 @@
 .obs-body iframe { width:100%; height:min(70dvh,720px); border:1px solid var(--rule); border-radius:6px }
 @media (max-width:860px) { .obs-grid { grid-template-columns:1fr } .obs-bar { flex-direction:column; align-items:flex-start } }
 @media (prefers-reduced-motion: reduce) { .switch span { transition:none } }
+.obs-note { margin-top:8px; font-size:13px; color:var(--dim) }

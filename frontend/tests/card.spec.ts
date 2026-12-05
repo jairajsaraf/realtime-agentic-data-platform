@@ -18,7 +18,7 @@ test("full fields", async ({ page }) => {
   const card = page.locator(".card");
   for (const t of ["32,808 ft", "486 kt", "Level", "1000", "ADS-B", "Airline (inferred from callsign prefix)", "Belgium"]) await expect(card).toContainText(t);
   await expect(card.locator("dd", { hasText: /^Large/ })).toHaveCount(1);
-  await expect(card).not.toContainText("Special position indicator");
+  await expect(card).not.toContainText("Special purpose indicator");
 });
 
 test("old backend without the new fields", async ({ page }) => {
@@ -27,7 +27,7 @@ test("old backend without the new fields", async ({ page }) => {
   const card = page.locator(".card");
   for (const label of ["Registration country", "Altitude", "Airborne or on ground", "Ground speed", "Vertical rate", "Squawk", "Position source", "Emitter category"])
     await expect(card.locator("div", { has: page.getByText(label, { exact: true }) }).last()).toContainText("Not reported");
-  await expect(card).not.toContainText("Special position indicator");
+  await expect(card).not.toContainText("Special purpose indicator");
   const body = await card.innerText();
   expect(body).not.toMatch(/undefined|NaN/);
 });
@@ -40,10 +40,10 @@ test("airline row follows the callsign prefix", async ({ page }) => {
   await expect(page.locator(".card")).toContainText("Not inferred: the callsign does not follow the airline pattern");
 });
 
-test("the special position indicator appears only when set", async ({ page }) => {
+test("the special purpose indicator appears only when set", async ({ page }) => {
   await mocks(page, [{ ...full, spi: true }]);
   await open(page);
-  await expect(page.locator(".card")).toContainText("Special position indicator");
+  await expect(page.locator(".card")).toContainText("Special purpose indicator");
 });
 
 for (const exploring of [false, true]) {
@@ -57,7 +57,7 @@ for (const exploring of [false, true]) {
     await expect(page.locator(".card")).toBeVisible();
     const hits = async () => {
       const card = (await page.locator(".card").boundingBox())!;
-      const others = [".chart-strip", ".map-legend", ".notice", ".map-heading"];
+      const others = [".chart-strip", ".map-legend", ".notice", ".map-heading", ".leaflet-control-zoom"];
       for (const sel of others) {
         const loc = page.locator(sel);
         if (!(await loc.count())) continue;

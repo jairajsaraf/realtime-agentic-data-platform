@@ -10,8 +10,6 @@
 .graticule { stroke:var(--contour) }
 .leaflet-control-attribution { font-size:10px!important; background:color-mix(in srgb,var(--paper-2) 80%,transparent)!important; color:var(--muted) }
 .leaflet-control-attribution a { color:var(--muted) }
-.leaflet-tooltip { background:var(--paper-2); color:var(--ink); border:1px solid var(--rule); border-radius:4px; box-shadow:none; font:500 12px var(--font-data),monospace; padding:2px 6px }
-.leaflet-tooltip-right::before { border-right-color:var(--rule) }
 .leaflet-bar a { background:var(--paper-2); color:var(--ink); border-color:var(--rule) }
 .chart-strip { margin-bottom:auto; display:flex; flex-wrap:wrap; gap:6px 16px; align-items:baseline;
   padding:6px 12px; background:color-mix(in srgb,var(--paper-2) 92%,transparent); border:1px solid var(--rule); border-radius:6px; font-size:13px }
@@ -30,8 +28,10 @@
 .aircraft-marker .tag { position:absolute; left:30px; top:5px; white-space:nowrap; padding:1px 8px; border-radius:6px; background:var(--ink); color:var(--paper); font:600 12px/1.6 var(--font-ui),sans-serif; pointer-events:none }
 .aircraft-marker .tag .data { font-weight:400; opacity:.85 }
 .trail { stroke:var(--accent-deep) }
-@media (prefers-reduced-motion: no-preference) { .aircraft-marker .ac { animation:glyph-in .3s ease-out } }
+@media (prefers-reduced-motion: no-preference) { .aircraft-marker .ac.enter { animation:glyph-in .3s ease-out } }
 @keyframes glyph-in { from { opacity:0 } to { opacity:1 } }
 .legend-dot { width:9px; height:9px; border-radius:50%; background:var(--ink-2); box-shadow:0 0 0 2px var(--paper-2) }
 .legend-line { width:20px; height:0; border-top:3px dashed var(--accent-deep); margin-left:8px }
 .strip-hint { color:var(--muted) }
+/* The zoom control (30 px wide, 10 px from the edge) sits over the right end of the strip. */
+@media (min-width:1100px) { .console:not(.exploring) .chart-strip { margin-right:48px } }

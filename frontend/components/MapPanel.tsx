@@ -23,7 +23,7 @@ export default function MapPanel({ frame, aircraft, selected, exploring, onSelec
     useEffect(() => {
         const el = chart.current, host = el?.closest<HTMLElement>(".console");
         if (!el || !host) return;
-        const parts = () => [...el.querySelectorAll<HTMLElement>(".chart-strip, .notice, .map-legend")];
+        const parts = () => [...el.querySelectorAll<HTMLElement>(exploring ? ".chart-strip, .notice, .map-legend, .leaflet-control-zoom" : ".chart-strip, .notice, .map-legend")];
         const measure = () => {
             const c = el.getBoundingClientRect();
             let top = 0, bottom = 0;

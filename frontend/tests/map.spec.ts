@@ -150,3 +150,27 @@ test("the dark filter follows the toggle, not only the OS", async ({ page }) => 
   await expect(page.locator(".flight-map")).toHaveClass(/tiles-fallback/);
   await expect(page.locator(".leaflet-tile-pane")).toHaveCSS("filter", /invert/);
 });
+
+test("a focused marker keeps focus across a clock tick in Explore", async ({ page }) => {
+  await mocks(page);
+  await page.clock.install();
+  await page.goto("/");
+  await page.getByRole("button", { name: "Explore map" }).click();
+  await page.locator('.aircraft-marker[title="DEMO03"]').focus();
+  await expect(page.locator('.aircraft-marker[title="DEMO03"]')).toBeFocused();
+  await page.clock.fastForward(16000);
+  await expect(page.locator('.aircraft-marker[title="DEMO03"]')).toBeFocused();
+});
+
+for (const width of [1100, 1440]) {
+  test(`strip and zoom control never overlap at ${width} px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await mocks(page);
+    await page.route("**/api/map", route => route.fulfill({ json: { ...frame([demo03, demo04]), snapshot_id: "6939771386946905263".repeat(4) } }));
+    await page.goto("/");
+    const zoom = page.locator(".leaflet-control-zoom"), strip = page.locator(".chart-strip");
+    await expect(zoom).toBeVisible();
+    const z = (await zoom.boundingBox())!, s = (await strip.boundingBox())!;
+    expect(z.x < s.x + s.width && s.x < z.x + z.width && z.y < s.y + s.height && s.y < z.y + z.height).toBe(false);
+  });
+}

@@ -33,23 +33,23 @@ export default function AircraftCard({ aircraft, frame, focusHeading, onClose }:
         ["Track", o.true_track === null ? NOT_REPORTED : track(o.true_track)],
         ["Position time", o.time_position === null ? NOT_REPORTED : `${utc(o.time_position)} UTC${age === null ? "" : ` (${age < 90 ? `${age} s` : `${Math.round(age / 60)} min`} ago)`}`],
         ["Freshness", FRESHNESS[aircraft.freshness]],
-        ["Ingest delay", Number.isFinite(delay) ? `${delay} s` : NOT_REPORTED],
+        ["Ingest delay", Number.isFinite(delay) ? `${delay} s` : NOT_REPORTED, "Time before our system stored it"],
         ["Samples and trail segments", `${samples} ${samples === 1 ? "sample" : "samples"}, ${aircraft.segments.length} ${aircraft.segments.length === 1 ? "trail segment" : "trail segments"}`],
         ["Registration country", text(o.origin_country), "Inferred by OpenSky from the ICAO 24-bit address"],
         ["Altitude", altitude.length ? <>{altitude.map((a, i) => <span key={i} className="line">{a}</span>)}</> : NOT_REPORTED],
         ["Airborne or on ground", typeof o.on_ground === "boolean" ? (o.on_ground ? "On ground" : "Airborne") : NOT_REPORTED],
         ["Ground speed", knots(o.velocity)],
         ["Vertical rate", vr.trend ? `${vr.text} (${vr.trend})` : vr.text],
-        ["Squawk", text(o.squawk)],
-        ...(o.spi === true ? [["Special position indicator", "Active"] as [string, ReactNode]] : []),
-        ["Position source", positionSourceLabel(o.position_source)],
-        ["Emitter category", categoryLabel(o.category)],
+        ["Squawk", text(o.squawk), "Transponder code"],
+        ...(o.spi === true ? [["Special purpose indicator", "Active", "Pilot-activated identification signal"] as [string, ReactNode, string]] : []),
+        ["Position source", positionSourceLabel(o.position_source), "How the position was measured"],
+        ["Emitter category", categoryLabel(o.category), "Type of aircraft, as broadcast"],
     ];
     return <section className="card" aria-labelledby="card-title">
     <div className="card-head"><h2 id="card-title" tabIndex={-1} ref={heading}>{o.callsign?.trim() || o.icao24}</h2><span className="data">Last contact {utc(o.last_contact)} UTC</span><button type="button" className="button" onClick={onClose}>Close</button></div>
     <dl className="region-scroll">
      {rows.map(([label, value, note]) => <div key={label}><dt>{label}</dt><dd className={typeof value === "string" ? "data" : undefined}>{value}</dd>{note && <dd className="caption">{note}</dd>}</div>)}
     </dl>
-    <p className="card-foot">Source {o.source_name}. Data version <span className="data">{frame.snapshot_id ?? "unavailable"}</span>.</p>
+    <p className="card-foot">Source {/synthetic/i.test(o.source_name) ? "Synthetic data" : /^opensky/i.test(o.source_name) ? "OpenSky" : o.source_name}. Data version <span className="data">{frame.snapshot_id ?? "unavailable"}</span>.</p>
    </section>;
 }

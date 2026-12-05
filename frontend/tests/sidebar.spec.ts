@@ -68,3 +68,34 @@ test("a single group starts expanded", async ({ page }) => {
   await expect(headers(page)).toHaveAttribute("aria-expanded", "true");
   await expect(page.locator('#aircraft-list [data-icao24="f00003"]')).toBeVisible();
 });
+
+test("filter matches callsign case-insensitively and opens the group", async ({ page }) => {
+  await mocks(page);
+  await page.goto("/");
+  const find = page.getByLabel("Find callsign or ICAO24");
+  await find.fill("ual");
+  await expect(headers(page)).toHaveCount(1);
+  await expect(headers(page)).toHaveAttribute("aria-expanded", "true");
+  await expect(page.locator("#aircraft-list [data-icao24]")).toHaveCount(2);
+});
+
+test("filter matches an ICAO24 fragment", async ({ page }) => {
+  await mocks(page);
+  await page.goto("/");
+  await page.getByLabel("Find callsign or ICAO24").fill("a00006");
+  await expect(page.locator("#aircraft-list [data-icao24]")).toHaveCount(1);
+  await expect(page.locator('#aircraft-list [data-icao24="a00006"]')).toBeVisible();
+});
+
+test("no match shows a message, and clearing restores the groups", async ({ page }) => {
+  await mocks(page);
+  await page.goto("/");
+  await headers(page).nth(1).click();
+  const find = page.getByLabel("Find callsign or ICAO24");
+  await find.fill("zzz");
+  await expect(page.getByText('No aircraft match "zzz".')).toBeVisible();
+  await find.fill("");
+  await expect(headers(page)).toHaveCount(5);
+  await expect(headers(page).nth(0)).toHaveAttribute("aria-expanded", "false");
+  await expect(headers(page).nth(1)).toHaveAttribute("aria-expanded", "true");
+});

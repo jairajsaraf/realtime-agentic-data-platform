@@ -44,9 +44,10 @@ test("clicking a header expands its group", async ({ page }) => {
 test("selecting from the map expands the group and presses the row", async ({ page }) => {
   await mocks(page);
   await page.goto("/");
-  await page.locator('.aircraft-marker[title="UAL2"]').click();
-  await expect(headers(page).first()).toHaveAttribute("aria-expanded", "true");
-  await expect(page.locator('#aircraft-list [data-icao24="a00002"]')).toHaveAttribute("aria-pressed", "true");
+  await expect(headers(page).nth(1)).toHaveAttribute("aria-expanded", "false"); // AAL starts closed
+  await page.locator('.aircraft-marker[title="AAL1"]').click();
+  await expect(headers(page).nth(1)).toHaveAttribute("aria-expanded", "true");
+  await expect(page.locator('#aircraft-list [data-icao24="a00003"]')).toHaveAttribute("aria-pressed", "true");
 });
 
 test("closing the card after collapsing the group does not drop focus to the page", async ({ page }) => {
@@ -149,7 +150,7 @@ for (const width of [390, 375]) test(`no horizontal overflow at ${width} px with
   await mocks(page);
   await page.setViewportSize({ width, height: 844 });
   await page.goto("/");
-  await headers(page).first().click();
+  await expect(headers(page).first()).toHaveAttribute("aria-expanded", "true");
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
 

@@ -4,8 +4,9 @@
 .map-region,.flight-map { position:absolute; inset:0 }
 .map-loading { padding:40px; color:var(--dim) }
 .leaflet-container { font:13px var(--font-ui),sans-serif; background:var(--ground) }
-.leaflet-tile-pane { filter:saturate(.2) contrast(.9) brightness(1.04) }
-@media (prefers-color-scheme: dark) { .leaflet-tile-pane { filter:invert(1) hue-rotate(180deg) saturate(.25) brightness(.8) } }
+.leaflet-tile-pane { filter:saturate(.25) sepia(.18) contrast(.92) brightness(1.04) }
+[data-mode="dark"] .leaflet-tile-pane { filter:none }
+[data-mode="dark"] .tiles-fallback .leaflet-tile-pane { filter:invert(1) hue-rotate(180deg) saturate(.25) brightness(.8) }
 .graticule { stroke:var(--contour) }
 .leaflet-control-attribution { font-size:10px!important; background:color-mix(in srgb,var(--panel) 80%,transparent)!important; color:var(--dim) }
 .leaflet-control-attribution a { color:var(--dim) }

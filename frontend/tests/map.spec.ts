@@ -81,3 +81,72 @@ test("no trail without a selection, dashed trail with one", async ({ page }) => 
   await page.locator('#aircraft-list [data-icao24="a"]').click();
   await expect(page.locator("path.trail")).toHaveCount(1);
 });
+
+const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==", "base64");
+const stadiaHits = (page: Page) => { const urls: string[] = []; page.on("request", r => { if (r.url().includes("tiles.stadiamaps.com")) urls.push(r.url()); }); return urls; };
+
+test("light uses OSM only", async ({ page }) => {
+  const stadia = stadiaHits(page);
+  await mocks(page, undefined, { osm: true, stadia: "none" });
+  await page.route("https://tile.openstreetmap.org/**", route => route.fulfill({ body: PNG, contentType: "image/png" }));
+  await page.goto("/");
+  await expect(page.locator(".leaflet-tile-loaded").first()).toBeAttached();
+  expect(stadia).toHaveLength(0);
+  await expect(page.locator(".leaflet-control-attribution")).toContainText("OpenStreetMap");
+});
+
+test("dark uses Stadia", async ({ page }) => {
+  await page.emulateMedia({ colorScheme: "dark" });
+  const osm: string[] = []; page.on("request", r => { if (r.url().includes("tile.openstreetmap.org")) osm.push(r.url()); });
+  await mocks(page, undefined, { osm: true, stadia: "none" });
+  await page.route("https://tile.openstreetmap.org/**", route => route.fulfill({ body: PNG, contentType: "image/png" }));
+  await page.route("https://tiles.stadiamaps.com/**", route => route.fulfill({ body: PNG, contentType: "image/png" }));
+  const stadia = stadiaHits(page);
+  await page.goto("/");
+  await expect.poll(() => stadia.length).toBeGreaterThan(0);
+  expect(osm).toHaveLength(0);
+  await expect(page.locator(".leaflet-control-attribution")).toContainText("Stadia Maps");
+  await expect(page.locator(".flight-map")).not.toHaveClass(/tiles-fallback/);
+  await expect(page.locator(".leaflet-tile-pane")).toHaveCSS("filter", "none");
+});
+
+async function fallback(page: Page) {
+  await page.emulateMedia({ colorScheme: "dark" });
+  await mocks(page, undefined, { osm: true, stadia: "none" });
+  await page.route("https://tiles.stadiamaps.com/**", route => route.fulfill({ status: 401, body: "" }));
+  await page.route("https://tile.openstreetmap.org/**", route => route.abort());
+}
+
+test("Stadia 401 falls back to OSM with the filter", async ({ page }) => {
+  await fallback(page);
+  const osm = page.waitForRequest(r => r.url().includes("tile.openstreetmap.org"));
+  await page.goto("/");
+  await osm;
+  await expect(page.locator(".flight-map")).toHaveClass(/tiles-fallback/);
+  await expect(page.locator(".leaflet-tile-pane")).toHaveCSS("filter", /invert/);
+  await expect(page.getByText("Map tiles are unavailable.")).toBeVisible();
+});
+
+test("toggling after a failure stays on OSM", async ({ page }) => {
+  await fallback(page);
+  const stadia = stadiaHits(page);
+  await page.goto("/");
+  await expect(page.locator(".flight-map")).toHaveClass(/tiles-fallback/);
+  const before = stadia.length;
+  await page.getByRole("button", { name: "Dark mode" }).click();
+  await page.getByRole("button", { name: "Dark mode" }).click();
+  await expect(page.locator(".flight-map")).toHaveClass(/tiles-fallback/);
+  expect(stadia.length).toBe(before);
+  await expect(page.locator(".leaflet-control-attribution")).toHaveCount(1);
+});
+
+test("the dark filter follows the toggle, not only the OS", async ({ page }) => {
+  await mocks(page, undefined, { osm: true, stadia: "none" });
+  await page.route("https://tile.openstreetmap.org/**", route => route.abort());
+  await page.route("https://tiles.stadiamaps.com/**", route => route.fulfill({ status: 401, body: "" }));
+  await page.goto("/");
+  await expect(page.locator(".leaflet-tile-pane")).not.toHaveCSS("filter", /invert/);
+  await page.getByRole("button", { name: "Dark mode" }).click();
+  await expect(page.locator(".flight-map")).toHaveClass(/tiles-fallback/);
+  await expect(page.locator(".leaflet-tile-pane")).toHaveCSS("filter", /invert/);
+});

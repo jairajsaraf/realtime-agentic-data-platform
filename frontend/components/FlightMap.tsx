@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import L from "leaflet";
 import type { Aircraft, Observation } from "../lib/map-data";
 import { utc } from "../lib/display";
+import { useThemeMode } from "../lib/theme";
 
 const esc = (s: string) => s.replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]!));
 const label = (o: Observation) => o.callsign?.trim() || o.icao24;
@@ -19,7 +20,11 @@ function glyphHtml(o: Observation, selected: boolean) {
     return `<span class="ac"><svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true" data-heading="${tag}">${shape}</svg>${text}</span>`;
 }
 
-const query = (q: string) => typeof window !== "undefined" && window.matchMedia(q).matches;
+const OSM = { url: "https://tile.openstreetmap.org/{z}/{x}/{y}.png", attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors' };
+// No key in code: the owner registers the domain with Stadia. Until then the first failed Stadia tile switches to OSM for the rest of the page session.
+const STADIA = { url: "https://tiles.stadiamaps.com/tiles/alidade_smooth_dark/{z}/{x}/{y}{r}.png", attribution: '&copy; <a href="https://stadiamaps.com/attribution/" target="_blank">Stadia Maps</a> &copy; <a href="https://openmaptiles.org/" target="_blank">OpenMapTiles</a> &copy; <a href="https://www.openstreetmap.org/copyright" target="_blank">OpenStreetMap</a>' };
+let stadiaFailed = false;
+
 
 export default function FlightMap({ aircraft, selected, exploring, onSelect, onFailure }: {
     aircraft: Aircraft[];
@@ -29,16 +34,27 @@ export default function FlightMap({ aircraft, selected, exploring, onSelect, onF
     onFailure: () => void;
 }) {
     const root = useRef<HTMLDivElement>(null), map = useRef<L.Map | null>(null), layers = useRef<L.LayerGroup | null>(null), fitted = useRef(false);
-    const [wide, setWide] = useState(false);
+    const [wide, setWide] = useState(false), [, setFallback] = useState(0), mode = useThemeMode();
     useEffect(() => { const mq = window.matchMedia("(min-width:1100px)"); setWide(mq.matches); const on = (e: MediaQueryListEvent) => setWide(e.matches); mq.addEventListener("change", on); return () => mq.removeEventListener("change", on); }, []);
     useEffect(() => { if (!root.current)
-        return; const m = L.map(root.current, { center: [31.5, -96.5], zoom: 6, zoomSnap: 0.25, zoomControl: false, scrollWheelZoom: false, dragging: false, doubleClickZoom: false, touchZoom: false, boxZoom: false, keyboard: false }); map.current = m; fitted.current = false; layers.current = L.layerGroup().addTo(m); const tiles = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 16, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors' }).addTo(m); tiles.on("tileerror", onFailure);
+        return; const m = L.map(root.current, { center: [31.5, -96.5], zoom: 6, zoomSnap: 0.25, zoomControl: false, scrollWheelZoom: false, dragging: false, doubleClickZoom: false, touchZoom: false, boxZoom: false, keyboard: false }); map.current = m; fitted.current = false; layers.current = L.layerGroup().addTo(m);
         // A new map instance (e.g. the dev StrictMode remount) starts unfitted, so the first frame frames it.
         // Chart graticule every 2°, drawn below markers so the chart still reads when tiles fail. Covers lat ±80 / all longitudes, so it does not depend on the live airspace.
         const grid = { className: "graticule", interactive: false, weight: 1 };
         for (let lat = -80; lat <= 80; lat += 2) L.polyline([[lat, -180], [lat, 180]], grid).addTo(m);
         for (let lon = -180; lon <= 180; lon += 2) L.polyline([[-80, lon], [80, lon]], grid).addTo(m);
         const observer = new ResizeObserver(() => m.invalidateSize()); observer.observe(root.current); return () => { observer.disconnect(); m.remove(); map.current = null; }; }, [onFailure]);
+    // One tile layer at a time, so one attribution. Light is OSM; dark is Stadia until a Stadia tile fails, then OSM with the CSS filter.
+    useEffect(() => {
+        const m = map.current;
+        if (!m)
+            return;
+        const stadia = mode === "dark" && !stadiaFailed, source = stadia ? STADIA : OSM, el = m.getContainer();
+        el.classList.toggle("tiles-fallback", mode === "dark" && stadiaFailed);
+        const layer = L.tileLayer(source.url, { maxZoom: 16, attribution: source.attribution }).addTo(m);
+        layer.on("tileerror", () => { if (!stadia) return onFailure(); if (stadiaFailed) return; stadiaFailed = true; setFallback(n => n + 1); });
+        return () => { layer.remove(); el.classList.remove("tiles-fallback"); };
+    }, [mode, onFailure, stadiaFailed]);
     const interactive = wide || exploring;
     useEffect(() => { const m = map.current; if (!m)
         return; for (const handler of [m.dragging, m.doubleClickZoom, m.touchZoom, m.boxZoom])
@@ -76,7 +92,7 @@ export default function FlightMap({ aircraft, selected, exploring, onSelect, onF
         }
         if (!fitted.current && aircraft.length) {
             // The selected trail is part of the first fit, so it starts inside the frame.
-            m.fitBounds(L.latLngBounds(aircraft.flatMap(a => [[a.observation.latitude!, a.observation.longitude!] as [number, number], ...a.segments.flat()])), { padding: [40, 40], maxZoom: 7, animate: !query("(prefers-reduced-motion: reduce)") });
+            m.fitBounds(L.latLngBounds(aircraft.flatMap(a => [[a.observation.latitude!, a.observation.longitude!] as [number, number], ...a.segments.flat()])), { padding: [40, 40], maxZoom: 7, animate: false });
             fitted.current = true;
         }
     }, [aircraft, selected, exploring, onSelect]);

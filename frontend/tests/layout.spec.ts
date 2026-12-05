@@ -36,6 +36,12 @@ test("1440x900: at most two inner scrollers and the document stays put", async (
   expect(s.docScrolls).toBe(false);
 });
 
+test("1100x900: the document stays put", async ({ page }) => {
+  await load(page, 1100, 900);
+  expect((await scrollers(page)).docScrolls).toBe(false);
+  expect(await page.locator(".platform-line").evaluate(e => e.getBoundingClientRect().height)).toBe(29);
+});
+
 test("1280x720 with the card open: at most three inner scrollers", async ({ page }) => {
   await load(page, 1280, 720);
   await openCard(page);

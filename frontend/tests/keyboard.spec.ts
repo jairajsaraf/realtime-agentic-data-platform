@@ -55,6 +55,19 @@ test("tab order on / follows the page from the skip link to the composer", async
   expect(seen[0]).toBe("Skip to aircraft list");
 });
 
+test("the summary's own link sits after the topbar nav and before the first control in the content", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await mocks(page, [three]);
+  await page.goto("/");
+  const link = page.locator(".platform-line").getByRole("link", { name: "How It's Built" });
+  await link.focus();
+  await expect(link).toBeFocused();
+  const nav = await page.evaluate(() => { const els = [...document.querySelectorAll("a[href],button,input,select,textarea,[tabindex]")].filter(e => e.getAttribute("tabindex") !== "-1"); return [els.indexOf(document.querySelector(".topbar a[href='/how-its-built']")!), els.indexOf(document.querySelector(".platform-line a")!), els.indexOf(document.querySelector("#content a,#content button,#content input,#content [tabindex='0']")!)]; });
+  expect(nav[0]).toBeGreaterThanOrEqual(0);
+  expect(nav[0]).toBeLessThan(nav[1]);
+  expect(nav[1]).toBeLessThan(nav[2]);
+});
+
 test("the skip link moves focus to the aircraft list", async ({ page }) => {
   await mocks(page);
   await page.goto("/");

@@ -40,8 +40,8 @@ main[tabindex="-1"]:focus { outline:none }
 .primary:hover:not(:disabled) { background:var(--ink); border-color:var(--ink) }
 
 /* Console: three columns from 1100 px, stacked below. Regions are flex columns; .region-scroll is the one scroller in each. */
-.platform-line { padding:6px 16px; line-height:16px; background:var(--panel); border-bottom:1px solid var(--rule) }
-.console { height:calc(100dvh - var(--bar) - 29px); min-height:560px; display:grid; grid-template-columns:300px minmax(0,1fr) 380px; grid-template-rows:minmax(0,1fr);
+.platform-line { box-sizing:border-box; min-height:var(--lede); padding:6px 16px; line-height:16px; background:var(--panel); border-bottom:1px solid var(--rule) }
+.console { height:calc(100dvh - var(--bar) - var(--lede)); min-height:560px; display:grid; grid-template-columns:300px minmax(0,1fr) 380px; grid-template-rows:minmax(0,1fr);
   grid-template-areas:"list chart agent" }
 .console.exploring { grid-template-columns:300px minmax(0,1fr); grid-template-areas:"list chart" }
 .fleet,.dock { grid-area:auto; background:var(--panel); min-width:0; min-height:0; display:flex; flex-direction:column; overflow:hidden }

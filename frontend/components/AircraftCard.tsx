@@ -3,7 +3,7 @@ import { useEffect, useRef, type ReactNode } from "react";
 import type { Aircraft, MapFrame } from "../lib/map-data";
 import { deg, track, utc } from "../lib/display";
 import { callsignGroup } from "../lib/callsign";
-import { NOT_REPORTED, categoryLabel, feet, knots, positionSourceLabel, verticalRate } from "../lib/format";
+import { NOT_REPORTED, categoryLabel, duration, feet, knots, positionSourceLabel, verticalRate } from "../lib/format";
 
 const text = (v: string | null | undefined) => v && v.trim() ? v.trim() : NOT_REPORTED;
 const FRESHNESS = { historical: "Historical sample", stale: "Stale (over a minute old)", recent: "Recent", unknown: "Unknown" };
@@ -33,9 +33,9 @@ export default function AircraftCard({ aircraft, frame, focusHeading, onClose }:
         ["Track", o.true_track === null ? NOT_REPORTED : track(o.true_track)],
         ["Position time", o.time_position === null ? NOT_REPORTED : `${utc(o.time_position)} UTC${age === null ? "" : ` (${age < 90 ? `${age} s` : `${Math.round(age / 60)} min`} ago)`}`],
         ["Freshness", FRESHNESS[aircraft.freshness]],
-        ["Ingest delay", Number.isFinite(delay) ? `${delay} s` : NOT_REPORTED, "Time before our system stored it"],
+        ["Ingest delay", Number.isFinite(delay) ? <span className="data" title={`${delay.toLocaleString("en-US")} s`}>{duration(delay)}</span> : NOT_REPORTED, "Time before our system stored it"],
         ["Samples and trail segments", `${samples} ${samples === 1 ? "sample" : "samples"}, ${aircraft.segments.length} ${aircraft.segments.length === 1 ? "trail segment" : "trail segments"}`],
-        ["Registration country", text(o.origin_country), "Inferred by OpenSky from the ICAO 24-bit address"],
+        ["Registration country", text(o.origin_country), "Derived from the aircraft's ICAO 24-bit address"],
         ["Altitude", altitude.length ? <>{altitude.map((a, i) => <span key={i} className="line">{a}</span>)}</> : NOT_REPORTED],
         ["Airborne or on ground", typeof o.on_ground === "boolean" ? (o.on_ground ? "On ground" : "Airborne") : NOT_REPORTED],
         ["Ground speed", knots(o.velocity)],

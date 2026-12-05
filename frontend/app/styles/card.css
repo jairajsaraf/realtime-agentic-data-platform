@@ -14,3 +14,8 @@
 @media (min-width:1100px) {
   .console .card { margin:var(--card-top,12px) 12px var(--card-bottom,12px); max-height:calc(100% - var(--card-top,12px) - var(--card-bottom,12px)) }
 }
+@media (max-width:1099px) {
+  /* scrollIntoView must stop below the 56px sticky bar plus its 1px border. */
+  .card { scroll-margin-top:68px }
+  .evidence { scroll-margin-top:68px }
+}

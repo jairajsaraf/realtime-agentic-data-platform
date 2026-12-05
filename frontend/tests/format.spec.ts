@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { feet, knots, verticalRate, categoryLabel, positionSourceLabel } from "../lib/format";
+import { feet, knots, verticalRate, categoryLabel, positionSourceLabel, duration } from "../lib/format";
 
 test("unit helpers", () => {
   expect(feet(10000)).toBe("32,808 ft");
@@ -19,4 +19,18 @@ test("unit helpers", () => {
   expect(categoryLabel(7)).toContain("over 5 g and 400 kt");
   expect(categoryLabel(18)).toContain("including tethered balloons");
   expect(knots(NaN)).toBe("Not reported");
+});
+
+test("duration uses human units", () => {
+  expect(duration(0)).toBe("0 s");
+  expect(duration(42)).toBe("42 s");
+  expect(duration(59)).toBe("59 s");
+  expect(duration(60)).toBe("1 min");
+  expect(duration(185)).toBe("3 min 5 s");
+  expect(duration(3599)).toBe("59 min 59 s");
+  expect(duration(3600)).toBe("1 h");
+  expect(duration(3840)).toBe("1 h 4 min");
+  expect(duration(86399)).toBe("23 h 59 min");
+  expect(duration(86400)).toBe("1 day");
+  expect(duration(3186096)).toBe("36 days");
 });

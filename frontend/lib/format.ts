@@ -25,3 +25,12 @@ export const categoryLabel = (c: N) => ok(c) && Number.isInteger(c) && CATEGORIE
 
 const SOURCES = ["ADS-B", "ASTERIX", "MLAT", "FLARM"];
 export const positionSourceLabel = (p: N) => ok(p) && Number.isInteger(p) && SOURCES[p] ? SOURCES[p] : NOT_REPORTED;
+
+// Whole seconds in the largest sensible units: "42 s", "3 min 5 s", "1 h 4 min", "36 days".
+export function duration(s: number): string {
+  if (s < 60) return `${s} s`;
+  if (s < 3600) return `${Math.floor(s / 60)} min${s % 60 ? ` ${s % 60} s` : ""}`;
+  if (s < 86400) return `${Math.floor(s / 3600)} h${Math.floor(s % 3600 / 60) ? ` ${Math.floor(s % 3600 / 60)} min` : ""}`;
+  const d = Math.floor(s / 86400);
+  return `${d} ${d === 1 ? "day" : "days"}`;
+}

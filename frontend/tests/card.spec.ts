@@ -34,7 +34,7 @@ test("old backend without the new fields", async ({ page }) => {
   await mocks(page, [old]);
   await open(page);
   const card = page.locator(".card");
-  for (const label of ["Registration country", "Altitude", "Airborne or on ground", "Ground speed", "Vertical rate", "Squawk", "Position source", "Emitter category"])
+  for (const label of ["Origin country (inferred)", "Altitude", "Airborne or on ground", "Ground speed", "Vertical rate", "Squawk", "Position source", "Emitter category"])
     await expect(card.locator("div", { has: page.getByText(label, { exact: true }) }).last()).toContainText("Not reported");
   await expect(card).not.toContainText("Special purpose indicator");
   const body = await card.innerText();

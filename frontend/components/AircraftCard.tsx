@@ -35,7 +35,7 @@ export default function AircraftCard({ aircraft, frame, focusHeading, onClose }:
         ["Freshness", FRESHNESS[aircraft.freshness]],
         ["Ingest delay", Number.isFinite(delay) ? <span className="data" title={`${delay.toLocaleString("en-US")} s`}>{duration(delay)}</span> : NOT_REPORTED, "Time before our system stored it"],
         ["Samples and trail segments", `${samples} ${samples === 1 ? "sample" : "samples"}, ${aircraft.segments.length} ${aircraft.segments.length === 1 ? "trail segment" : "trail segments"}`],
-        ["Registration country", text(o.origin_country), "Derived from the aircraft's ICAO 24-bit address"],
+        ["Origin country (inferred)", text(o.origin_country), "Inferred from the ICAO 24-bit address, not a registration record"],
         ["Altitude", altitude.length ? <>{altitude.map((a, i) => <span key={i} className="line">{a}</span>)}</> : NOT_REPORTED],
         ["Airborne or on ground", typeof o.on_ground === "boolean" ? (o.on_ground ? "On ground" : "Airborne") : NOT_REPORTED],
         ["Ground speed", knots(o.velocity)],

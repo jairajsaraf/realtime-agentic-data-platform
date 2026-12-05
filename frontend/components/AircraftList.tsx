@@ -28,7 +28,7 @@ export default function AircraftList({ aircraft, selected, onSelect, emptyMessag
     <div className="fleet-groups region-scroll">
      {groups.length === 0 && <p className="empty">{`No aircraft match "${query.trim()}".`}</p>}
      {groups.map(({ group, items }) => { const open = isOpen(group.key), id = `group-${group.key.replace(/\W/g, "-")}`; return <div key={group.key} className="fleet-group">
-      <button type="button" className="group-head" aria-expanded={open} aria-controls={id} onClick={() => setOpened(o => ({ ...o, [group.key]: !open }))}><span className="group-label">{group.label}</span><span className="data group-count">{items.length}</span><span className="chev" aria-hidden="true">›</span></button>
+      <button type="button" className="group-head" aria-expanded={open} aria-controls={id} onClick={() => { if (!q) setOpened(o => ({ ...o, [group.key]: !open })); }}><span className="group-label">{group.label}</span><span className="data group-count">{items.length}</span><span className="chev" aria-hidden="true">›</span></button>
       <ul id={id} className="fleet-list" hidden={!open}>{open && items.map(a => { const o = a.observation, on = o.icao24 === selected; return <li key={o.icao24}><button type="button" aria-label={`${name(o)}, ${track(o.true_track)}`} aria-pressed={on} className={on ? "on" : ""} data-icao24={o.icao24} onClick={() => onSelect(o.icao24)}><span className="fl-name">{name(o)}</span><span className="data">{track(o.true_track)}</span><span className="go" aria-hidden="true">›</span></button></li>; })}</ul>
      </div>; })}
     </div></>}

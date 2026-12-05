@@ -82,7 +82,7 @@ test("filter matches callsign case-insensitively and opens the group", async ({ 
 test("filter matches an ICAO24 fragment", async ({ page }) => {
   await mocks(page);
   await page.goto("/");
-  await page.getByLabel("Find callsign or ICAO24").fill("a00006");
+  await page.getByLabel("Find callsign or ICAO24").fill("0006");
   await expect(page.locator("#aircraft-list [data-icao24]")).toHaveCount(1);
   await expect(page.locator('#aircraft-list [data-icao24="a00006"]')).toBeVisible();
 });
@@ -98,4 +98,23 @@ test("no match shows a message, and clearing restores the groups", async ({ page
   await expect(headers(page)).toHaveCount(5);
   await expect(headers(page).nth(0)).toHaveAttribute("aria-expanded", "false");
   await expect(headers(page).nth(1)).toHaveAttribute("aria-expanded", "true");
+});
+
+test("header clicks during a filter do not change the restored state", async ({ page }) => {
+  await mocks(page);
+  await page.goto("/");
+  await headers(page).nth(1).click();
+  const find = page.getByLabel("Find callsign or ICAO24");
+  await find.fill("aal");
+  await headers(page).first().click();
+  await find.fill("");
+  await expect(headers(page).nth(1)).toHaveAttribute("aria-expanded", "true");
+});
+
+test("no horizontal overflow at 390 px with a group open", async ({ page }) => {
+  await mocks(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/");
+  await headers(page).first().click();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });

@@ -59,7 +59,7 @@ export default function Workspace() {
     useEffect(() => { if (selection || focusAfterClose.current === undefined) return; const id = focusAfterClose.current, toSelect = closeToSelect.current; focusAfterClose.current = undefined; closeToSelect.current = false; const el = id ? document.querySelector<HTMLElement>(`#aircraft-list [data-icao24="${id}"]`) : null; if (toSelect) document.querySelector<HTMLElement>(".aircraft-select select")?.focus(); if (!toSelect || document.activeElement === document.body) (el ?? document.getElementById("aircraft-list"))?.focus(); }, [selection]);
     // Keyed on the selection only: a poll or clock tick must not announce again or scroll the page back to the card.
     const latest = useRef(aircraft); useEffect(() => { latest.current = aircraft; });
-    useEffect(() => { if (selection?.from !== "list" || !latest.current) return; setAnnounce(`Showing details for ${name(latest.current.observation)}`); if (window.matchMedia("(max-width:1099px)").matches) document.querySelector(".card")?.scrollIntoView({ block: "nearest" }); }, [selection]);
+    useEffect(() => { if (selection?.from !== "list" || !latest.current) return; setAnnounce(`Showing details for ${name(latest.current.observation)}`); if (window.matchMedia("(max-width:1099px)").matches) { const card = document.querySelector<HTMLElement>(".card"); if (card) { const r = card.getBoundingClientRect(), top = (document.querySelector<HTMLElement>(".topbar")?.getBoundingClientRect().bottom ?? 0) + 11; const reduce = window.matchMedia("(prefers-reduced-motion:reduce)").matches; if (r.top < top || r.bottom > window.innerHeight) card.scrollIntoView({ block: r.height > window.innerHeight - top || r.top < top ? "start" : "nearest", behavior: reduce ? "auto" : "smooth" }); } }; }, [selection]);
     useEffect(() => { if (exploring) mapTitle.current?.focus(); }, [exploring]);
     useEffect(() => { function escape(e: KeyboardEvent) { if (e.key !== "Escape") return; const t = e.target; const typing = t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)); if (exploring) {
         setExploring(false);
@@ -69,9 +69,10 @@ export default function Workspace() {
         exploreButton.current?.focus(); }, [exploring]);
     const onApproved = useCallback(() => setMapTick(t => t + 1), []);
     return <>
+ <p className="fine-print platform-line">Aircraft positions are ingested in micro-batches into an Apache Iceberg lakehouse, served by a read-only API, and queried by an AI agent. <Link href="/how-its-built">How It&apos;s Built</Link></p>
  <main id="content" className={`console ${exploring ? "exploring" : ""}`}>
   <h1 className="sr-only">Live Map</h1>
-  <AircraftList lead={<p className="fine-print platform-line">Aircraft positions are ingested in micro-batches into an Apache Iceberg lakehouse, served by a read-only API, and queried by an AI agent. <Link href="/how-its-built">How It&apos;s Built</Link></p>} aircraft={data.aircraft} selected={selectedId} onSelect={selectFromList} emptyMessage={mapError || (!frame ? "Waiting for observation data…" : "No valid positions in this window.")}>
+  <AircraftList aircraft={data.aircraft} selected={selectedId} onSelect={selectFromList} emptyMessage={mapError || (!frame ? "Waiting for observation data…" : "No valid positions in this window.")}>
    {frame && frame.mode !== "opensky" && <p className="notice">Demo data is synthetic: 5 aircraft and 155 observations. Real OpenSky data is not used in this demo.</p>}
    {frame?.partial && <p className="notice">Partial read: sampled historical observations, not current fleet state.</p>}
    {data.markerLimited && <p className="notice">Only 200 aircraft markers are displayed.</p>}

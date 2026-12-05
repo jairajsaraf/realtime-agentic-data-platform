@@ -48,12 +48,12 @@ test("1100x800: the marker is still clear of the card after toggling Explore", a
 });
 
 test("narrow: the sticky header does not cover the card heading", async ({ page }) => {
-  await load(page, 375, 760);
+  await load(page, 375, 700);
   await selectFromList(page);
   await expect(async () => {
     const h = await page.locator("#card-title").boundingBox(), top = await page.locator(".topbar").boundingBox();
     expect(h!.y).toBeGreaterThanOrEqual(top!.y + top!.height);
-    expect(h!.y + h!.height).toBeLessThanOrEqual(760);
+    expect(h!.y + h!.height).toBeLessThanOrEqual(700);
   }).toPass();
 });
 

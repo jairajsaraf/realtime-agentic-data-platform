@@ -3,12 +3,11 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { Aircraft } from "../lib/map-data";
 import { name, track } from "../lib/display";
 import { AIRLINE_SOURCE, callsignGroup, groupAircraft } from "../lib/callsign";
-export default function AircraftList({ aircraft, selected, onSelect, emptyMessage, lead, children }: {
+export default function AircraftList({ aircraft, selected, onSelect, emptyMessage, children }: {
     aircraft: Aircraft[];
     selected: string | null;
     onSelect: (icao24: string) => void;
     emptyMessage: string;
-    lead?: React.ReactNode;
     children?: React.ReactNode;
 }) {
     const [opened, setOpened] = useState<Record<string, boolean>>({}), [query, setQuery] = useState("");
@@ -26,7 +25,6 @@ export default function AircraftList({ aircraft, selected, onSelect, emptyMessag
     const isOpen = (key: string) => q ? true : opened[key] ?? false;
     return <section className="fleet" id="aircraft-list" tabIndex={-1} aria-labelledby="aircraft-title">
    <div className="panel-head"><h2 id="aircraft-title">Aircraft</h2><span className="count data" aria-hidden={q ? true : undefined}>{q ? `${shown.length} of ${aircraft.length}` : aircraft.length}</span></div>
-   {lead}
    <p className="fine-print">Select an aircraft to inspect it on the map.</p>
    {aircraft.length === 0 ? <p className="empty">{emptyMessage}</p> : <>
     <label className="fleet-find"><span>Find callsign or ICAO24</span><input type="search" placeholder="e.g. UAL123 or 4b1805" value={query} onChange={e => setQuery(e.target.value)} autoComplete="off" spellCheck={false}/></label>

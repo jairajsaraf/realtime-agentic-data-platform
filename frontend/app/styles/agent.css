@@ -9,7 +9,7 @@
 .decision { flex:none; padding:10px 18px; border-top:1px solid var(--rule); font-size:14px; background:var(--hover) }
 .decision[data-state="rejected"] { color:var(--dim) }
 .composer label { font-weight:600; font-size:14px }
-.composer textarea { width:100%; min-height:64px; resize:vertical; padding:10px 12px; border:1px solid var(--rule); border-radius:6px; background:var(--ground); line-height:1.45 }
+.composer textarea { width:100%; min-height:64px; max-height:30dvh; resize:vertical; padding:10px 12px; border:1px solid var(--rule); border-radius:6px; background:var(--ground); line-height:1.45 }
 .suggestions { display:flex; flex-wrap:wrap; gap:6px }
 .suggestions button { padding:4px 10px; border:1px solid var(--rule); border-radius:999px; background:transparent; font-size:13px }
 .suggestions button[aria-pressed="true"] { border-color:var(--teal); color:var(--teal); background:var(--hover) }

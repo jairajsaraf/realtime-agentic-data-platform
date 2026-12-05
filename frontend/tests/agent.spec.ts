@@ -30,6 +30,11 @@ test.describe("layout", () => {
     await expect(page.getByText("Long answer.").first()).toBeVisible();
     await expect(page.getByRole("button", { name: "Ask agent" })).toBeInViewport();
   });
+  test("a very tall textarea cannot push Ask agent out of the dock", async ({ page }) => {
+    await page.goto("/");
+    await page.locator("#question").evaluate(e => { e.style.height = "900px"; });
+    await expect(page.getByRole("button", { name: "Ask agent" })).toBeInViewport();
+  });
   test("proposal slot is pinned", async ({ page }) => {
     await stream(page, sse("done", { ...done, answer: "Long answer.\n".repeat(60), complete: false, proposal }));
     await page.goto("/");
@@ -45,6 +50,7 @@ test.describe("timeline", () => {
     await page.goto("/");
     await ask(page);
     await expect(page.getByText("Done.", { exact: true })).toBeVisible();
+    await expect(page.locator(".draft-copy")).toHaveCount(0);
     await expect(page.getByText("UNIQUE-DRAFT-7")).toHaveCount(0);
     expect(await page.evaluate(() => document.body.innerText.includes("UNIQUE-DRAFT-7"))).toBe(false);
   });
@@ -57,6 +63,26 @@ test.describe("timeline", () => {
     await expect(rows).toHaveCount(1);
     await expect(rows).toContainText("get_flights");
     await expect(rows).toContainText("2");
+  });
+  test("rows keep first-seen order and results-only tools are counted", async ({ page }) => {
+    const r = (n: string) => ({ event: "tool_result", data: { tool_name: n } });
+    await stream(page, sse("done", { ...done, tool_events: [r("search_docs"), { event: "tool_call", data: { name: "get_flights", args: {}, id: "a" } }, r("search_docs"), r("get_flights")] }));
+    await page.goto("/");
+    await ask(page);
+    const rows = page.locator(".timeline li");
+    await expect(rows).toHaveCount(2);
+    await expect(rows.nth(0)).toContainText("search_docs");
+    await expect(rows.nth(0)).toContainText("2 lookups");
+    await expect(rows.nth(1)).toContainText("get_flights");
+    await expect(rows.nth(1)).toContainText("1 lookup");
+  });
+  test("a dropped stream leaves no live rows or draft", async ({ page }) => {
+    await stream(page, sse("tool_call", { name: "get_flights", args: {}, id: "a" }) + sse("text", { turn: 1, text: "UNIQUE-DRAFT-10" }));
+    await page.goto("/");
+    await ask(page);
+    await expect(page.locator('.error[role="alert"]')).toContainText("connection closed");
+    await expect(page.locator(".timeline li")).toHaveCount(0);
+    await expect(page.getByText("UNIQUE-DRAFT-10")).toHaveCount(0);
   });
   test("error clears the timeline", async ({ page }) => {
     await stream(page, sse("tool_call", { name: "get_flights", args: {}, id: "a" }) + sse("text", { turn: 1, text: "UNIQUE-DRAFT-8" }) + sse("error", { detail: { message: "Provider failed." } }));
@@ -102,13 +128,42 @@ test.describe("approval states", () => {
   test("approved", async ({ page }) => {
     await withDecision(page, "Map refreshed.");
     await page.getByRole("button", { name: "Approve" }).click();
-    await expect(page.getByText("You approved this action.")).toBeVisible();
+    await expect(page.getByText("You approved this action.", { exact: true })).toBeVisible();
+    await expect(page.locator("#question")).toBeFocused();
+    await expect(page.locator("#connection")).toHaveText("Answer ready.");
     await expect(page.getByRole("heading", { name: "Proposed Action" })).toHaveCount(0);
   });
   test("rejected", async ({ page }) => {
     await withDecision(page, "Nothing was changed.");
     await page.getByRole("button", { name: "Reject" }).click();
     await expect(page.getByText("You rejected this action. Nothing ran.")).toBeVisible();
+    await expect(page.locator("#question")).toBeFocused();
     await expect(page.getByRole("heading", { name: "Proposed Action" })).toHaveCount(0);
+  });
+});
+
+test.describe("focus", () => {
+  test("stays on the question while running, and lands there when the run ends", async ({ page }) => {
+    let release!: () => void; const gate = new Promise<void>(r => { release = r; });
+    await page.route("**/api/ask", async route => { await gate; await route.fulfill({ status: 200, headers: { "x-demo-session": "s1" }, contentType: "text/event-stream", body: sse("done", done) }); });
+    await page.goto("/");
+    await ask(page);
+    await expect(page.getByRole("button", { name: "Agent running…" })).toBeDisabled();
+    await expect(page.locator("#question")).toBeFocused();
+    release();
+    await expect(page.getByText("Done.", { exact: true })).toBeVisible();
+    await expect(page.locator("#question")).toBeFocused();
+    await expect(page.locator("#connection")).toHaveText("Answer ready.");
+    await page.getByRole("button", { name: "New conversation" }).focus();
+    await page.getByRole("button", { name: "New conversation" }).click();
+    await expect(page.getByRole("button", { name: "New conversation" })).toHaveCount(0);
+    await expect(page.locator("#question")).toBeFocused();
+  });
+  test("lands on the question after an error", async ({ page }) => {
+    await stream(page, sse("error", { detail: { message: "Provider failed." } }));
+    await page.goto("/");
+    await ask(page);
+    await expect(page.locator('.error[role="alert"]')).toBeVisible();
+    await expect(page.locator("#question")).toBeFocused();
   });
 });

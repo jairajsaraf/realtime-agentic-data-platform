@@ -64,12 +64,13 @@ test("tiles unavailable: a notice explains and the aircraft stay usable", async 
   await expect(page.locator(".aircraft-marker[title=DEMO03]")).toBeVisible();
 });
 
-test("reduced motion: nothing animates after a selection", async ({ page }) => {
+test("reduced motion: the marker glyph does not fade in", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await mocks(page);
   await page.goto("/");
-  await openRow(page);
-  await expect.poll(() => page.evaluate(() => document.getAnimations().length)).toBe(0);
+  // The fade-in lives on a child glyph and lasts 300 ms, so read it in the frame the marker appears.
+  const seen = await page.waitForFunction(() => { const m = document.querySelector(".aircraft-marker"); return m ? { n: m.getAnimations({ subtree: true }).length } : null; });
+  expect((await seen.jsonValue()).n).toBe(0);
 });
 
 test("error boundary: the skip link focuses the main region when the list is missing", async ({ page }) => {

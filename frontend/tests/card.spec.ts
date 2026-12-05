@@ -83,3 +83,11 @@ for (const exploring of [false, true]) {
     expect(foot.y + foot.height).toBeLessThanOrEqual(card.y + card.height + 0.5);
   });
 }
+
+test("a sub-metre altitude never shows negative zero in the tooltip", async ({ page }) => {
+  await mocks(page, [{ ...full, baro_altitude: -0.4, geo_altitude: 0.4 }]);
+  await open(page);
+  const spans = page.locator(".card dd span[title]");
+  await expect(spans).toHaveCount(2);
+  for (const t of await spans.evaluateAll(els => els.map(e => e.getAttribute("title")))) expect(t).toBe("0 m");
+});

@@ -29,7 +29,7 @@ export default function Workspace() {
         return; inFlight = true; try {
         const value = await reply<MapFrame>(await fetch("/api/map", { cache: "no-store", signal: controller.signal }));
         if (!stopped) {
-            focusedBeforeFrame.current = document.activeElement?.closest(".card, #aircraft-list li") ?? null;
+            focusedBeforeFrame.current = document.activeElement?.closest(".card, #aircraft-list li, #aircraft-list .group-head, #aircraft-list input") ?? null;
             setFrame(value);
             setMapError("");
             setClock(Date.now());

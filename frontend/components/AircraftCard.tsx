@@ -23,7 +23,7 @@ export default function AircraftCard({ aircraft, frame, focusHeading, onClose }:
     const age = o.time_position === null || aircraft.freshness === "historical" ? null : Math.max(0, Math.round(Date.now() / 1000 - o.time_position));
     const position = deg(o.latitude) === "—" || deg(o.longitude) === "—" ? NOT_REPORTED : `${deg(o.latitude)}°, ${deg(o.longitude)}°`;
     const baro = feet(o.baro_altitude), geo = feet(o.geo_altitude);
-    const alt = (label: string, value: string, metres: number | null | undefined): ReactNode => <span key={label} title={value === NOT_REPORTED ? undefined : `${Math.round(metres!).toLocaleString("en-US")} m`}>{label} {value}</span>;
+    const alt = (label: string, value: string, metres: number | null | undefined): ReactNode => <span key={label} title={value === NOT_REPORTED ? undefined : `${(Math.round(metres!) || 0).toLocaleString("en-US")} m`}>{label} {value}</span>;
     const altitude = baro === NOT_REPORTED && geo === NOT_REPORTED ? [] : [alt("Barometric", baro, o.baro_altitude), alt("Geometric", geo, o.geo_altitude)];
     const vr = verticalRate(o.vertical_rate);
     const rows: [string, ReactNode, string?][] = [

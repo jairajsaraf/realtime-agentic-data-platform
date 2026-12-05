@@ -7,9 +7,9 @@
   --notice-bg:oklch(93% .045 85); --notice-ink:oklch(36% .07 70); --error-bg:oklch(93% .04 28); --error-ink:oklch(38% .13 28);
   /* The tool log stays a dark terminal in both modes. */
   --term:oklch(21% .02 220); --term-ink:oklch(90% .01 190); --term-dim:oklch(72% .015 200); --term-key:oklch(76% .1 70);
-  /* Aliases for lane CSS written before Furrow; the final lane removes the unused ones. */
+  /* Aliases still used by lane CSS. */
   --ground:var(--paper); --panel:var(--paper-2); --dim:var(--muted); --teal:var(--ink-2); --amber:var(--accent-deep);
-  --signal:var(--accent-deep); --grid:var(--contour); --hover:var(--paper-3);
+  --signal:var(--accent-deep); --hover:var(--paper-3);
   color-scheme:light;
 }
 [data-mode="dark"] {

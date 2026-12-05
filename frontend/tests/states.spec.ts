@@ -94,3 +94,19 @@ test("error boundary: the skip link focuses the main region when the list is mis
   await page.keyboard.press("Enter");
   await expect(main).toBeFocused();
 });
+
+test("before the first frame the source pill makes no claim; a synthetic frame then says so", async ({ page }) => {
+  await page.route("https://tile.openstreetmap.org/**", r => r.abort());
+  await page.route("https://tiles.stadiamaps.com/**", r => r.abort());
+  await page.route("**/api/status", r => r.fulfill({ json: { status: "ready", mode: "synthetic", model_configured: true, busy: false } }));
+  let release!: () => void;
+  const held = new Promise<void>(r => { release = r; });
+  await page.route("**/api/map", async r => { await held; await r.fulfill({ json: { snapshot_id: "1", mode: "synthetic", partial: false, window: { start: "2026-10-29T12:00:00Z", end: "2026-10-29T12:15:00Z" }, observations: [{ icao24: "a00001", callsign: "UAL1", latitude: 50, longitude: 3, true_track: 60, time_position: 1793276100, last_contact: 1793276100, event_time: "2026-10-29T12:15:00Z", ingest_time: "2026-10-29T12:15:00Z", source_name: "opensky_synthetic" }] } }); });
+  await page.goto("/");
+  await expect(page.locator(".chart-strip")).toBeVisible();
+  await expect(page.locator(".mode-pill")).toHaveCount(0);
+  await expect(page.locator(".map-legend")).not.toContainText("Synthetic");
+  release();
+  await expect(page.locator(".mode-pill")).toHaveText("Synthetic data");
+  await expect(page.locator(".map-legend")).toContainText("Synthetic position");
+});

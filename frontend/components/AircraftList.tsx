@@ -27,7 +27,7 @@ export default function AircraftList({ aircraft, selected, onSelect, emptyMessag
    <div className="panel-head"><h2 id="aircraft-title">Aircraft</h2><span className="count data" aria-hidden={q ? true : undefined}>{q ? `${shown.length} of ${aircraft.length}` : aircraft.length}</span></div>
    <p className="fine-print">Select an aircraft to inspect it on the map.</p>
    {aircraft.length === 0 ? <p className="empty">{emptyMessage}</p> : <>
-    <label className="fleet-find"><span>Find callsign or ICAO24</span><input type="search" placeholder="e.g. DEMO01" value={query} onChange={e => setQuery(e.target.value)} autoComplete="off" spellCheck={false}/></label>
+    <label className="fleet-find"><span>Find callsign or ICAO24</span><input type="search" placeholder="e.g. UAL123 or 4b1805" value={query} onChange={e => setQuery(e.target.value)} autoComplete="off" spellCheck={false}/></label>
     <p className="fine-print">Grouped by the first three letters of the callsign.</p>
     <div role="status">{q && <span className="sr-only">{`${shown.length} of ${aircraft.length} aircraft`}</span>}{groups.length === 0 && <p className="empty">{`No aircraft match "${query.trim()}".`}</p>}</div>
     <div className="fleet-groups region-scroll">

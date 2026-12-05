@@ -148,9 +148,10 @@ for (const width of [390, 375]) test(`no horizontal overflow at ${width} px with
 });
 
 test("expanding the largest group never grows the document", async ({ page }) => {
-  const plan: [string, number][] = [["UAL", 30], ["AAL", 25], ["DAL", 20], ["SWA", 15], ["BAW", 6], ["ZZZ", 10]];
+  const plan: [string, number][] = [["UAL", 30], ["AAL", 25], ["DAL", 20], ["SWA", 15], ["BAW", 6], ["N", 12], ["", 4], ["ZZZ", 10]];
   let i = 1;
-  const many = plan.flatMap(([p, n]) => Array.from({ length: n }, (_, k) => row(`a${String(i++).padStart(5, "0")}`, `${p}${100 + k}`, 28 + (i % 90) / 10, -100 + (i % 80) / 10)));
+  const many = plan.flatMap(([p, n]) => Array.from({ length: n }, (_, k) => row(`a${String(i++).padStart(5, "0")}`, p === "" ? "" : p === "N" ? `N${100 + k}AB` : `${p}${100 + k}`, 28 + (i % 90) / 10, -100 + (i % 80) / 10)));
+  expect(many).toHaveLength(122);
   await mocks(page, many);
   for (const size of [{ width: 1440, height: 900 }, { width: 1280, height: 720 }]) {
     await page.setViewportSize(size);

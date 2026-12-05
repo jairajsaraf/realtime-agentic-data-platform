@@ -10,7 +10,15 @@ async function mocks(page: Page, observations: unknown[]) {
   await page.route("**/api/status", route => route.fulfill({ json: { status: "ready", mode: "synthetic", model_configured: true, busy: false } }));
   await page.route("**/api/map", route => route.fulfill({ json: frame(observations) }));
 }
-const open = async (page: Page, id = "f00003") => { await page.goto("/"); await page.locator(`#aircraft-list [data-icao24="${id}"]`).click(); await expect(page.locator(".card")).toBeVisible(); };
+const open = async (page: Page, id = "f00003") => {
+  await page.goto("/");
+  // Groups start collapsed (a lone group starts open): expand every closed one so any aircraft row renders.
+  const row = page.locator(`#aircraft-list [data-icao24="${id}"]`);
+  await expect(page.locator("#aircraft-list .group-head").first()).toBeVisible();
+  const closed = page.locator("#aircraft-list .group-head[aria-expanded=false]");
+  while (await closed.count()) await closed.first().click();
+  await row.click(); await expect(page.locator(".card")).toBeVisible();
+};
 
 test("full fields", async ({ page }) => {
   await mocks(page, [full]);

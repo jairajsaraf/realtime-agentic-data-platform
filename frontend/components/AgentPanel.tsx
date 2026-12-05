@@ -63,9 +63,9 @@ export default function AgentPanel({ exploring, onApproved }: {
     }
     catch (e) { setError(e instanceof Error ? e.message : "Request failed. It has not been retried."); }
     finally { deciderBusy.current = false; setDeciding(false); } }
-    return <section className="dock" id="agent" ref={workspace} hidden={exploring} aria-labelledby="agent-title">
+    return <section className="dock" id="agent" ref={workspace} hidden={exploring} aria-labelledby="agent-title"><div className="dock-body region-scroll">
    <div className="panel-head"><h2 id="agent-title">Agent</h2><span className="badge">Read-only</span></div>
-   <p className="dock-intro">Answers by calling the read API as tools, plus a search of the project docs. Each answer lists the endpoints it called and, when the API reports one, the Iceberg snapshot id it read. It can propose fixes or a map refresh; nothing runs unless you approve it.</p>
+   <p className="dock-intro">Ask a question about the flights on the map. The agent looks up the answer in the flight database and lists every lookup it made. It can suggest refreshing the map, but nothing runs unless you approve it.</p>
    <form onSubmit={ask} className="composer">
     <label htmlFor="question">What would you like to know?</label>
     <textarea id="question" maxLength={2000} required value={question} onChange={e => setQuestion(e.target.value)} aria-describedby="connection"/>
@@ -97,5 +97,5 @@ export default function AgentPanel({ exploring, onApproved }: {
     <div className="composer-footer"><button type="button" className="button primary" disabled={deciding} onClick={() => void decide("approve")}>Approve</button><button type="button" className="button" disabled={deciding} onClick={() => void decide("reject")}>Reject</button></div>
     {deciding && <p className="fine-print" role="status">Sending your decision…</p>}
    </section>}
-  </section>;
+  </div></section>;
 }

@@ -5,7 +5,7 @@
 .fleet-list button.on { background:var(--hover); border-left-color:var(--amber); font-weight:600 }
 .aircraft-select { display:grid; gap:4px; font-size:13px; font-weight:500 }
 .aircraft-select select { min-height:36px; padding:4px 8px; border:1px solid var(--rule); border-radius:6px; background:var(--ground) }
-@media (max-width:860px) {
+@media (max-width:1099px) {
   .fleet-list { display:flex; flex-wrap:wrap; gap:6px }
   .fleet-list li { flex:none }
   .fleet-list button { border:1px solid var(--rule); border-radius:999px; padding:4px 12px; gap:8px }

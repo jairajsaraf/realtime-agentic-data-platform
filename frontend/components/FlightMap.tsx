@@ -47,7 +47,7 @@ export default function FlightMap({ aircraft, selected, exploring, onSelect, onF
             const marker = L.marker([o.latitude!, o.longitude!], {
                 icon,
                 opacity: a.freshness === "stale" ? .4 : 1,
-                interactive: exploring,
+                interactive: true,
                 keyboard: exploring,
                 title: o.callsign?.trim() || o.icao24,
             }).addTo(g);

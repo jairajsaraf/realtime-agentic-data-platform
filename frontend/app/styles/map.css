@@ -26,3 +26,4 @@
 .aircraft-marker svg > * { stroke:var(--panel) }
 .legend-dot { width:9px; height:9px; border-radius:50%; background:var(--teal); box-shadow:0 0 0 2px var(--panel) }
 .legend-line { width:20px; height:3px; background:#ad6919; margin-left:8px }
+.strip-hint { color:var(--dim) }

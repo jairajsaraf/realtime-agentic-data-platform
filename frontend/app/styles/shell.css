@@ -11,9 +11,6 @@ button:focus-visible,a:focus-visible,textarea:focus-visible,select:focus-visible
 [hidden] { display:none!important }
 .data { font-family:var(--font-data),Consolas,monospace; font-size:.86em; font-variant-numeric:tabular-nums }
 
-/* Page: the console takes whatever height the header leaves. */
-.app { display:flex; flex-direction:column; min-height:100dvh }
-
 /* Top bar */
 .topbar { position:sticky; top:0; z-index:1100; display:flex; align-items:center; gap:20px; height:56px; padding:0 16px; background:var(--panel); border-bottom:1px solid var(--rule) }
 .brand-h { font-size:16px; font-weight:400 }
@@ -33,7 +30,6 @@ button:focus-visible,a:focus-visible,textarea:focus-visible,select:focus-visible
 .topbar-menu summary::-webkit-details-marker { display:none }
 .menu-body { position:absolute; right:0; top:calc(100% + 8px); display:grid; gap:10px; min-width:220px; padding:12px; background:var(--panel); border:1px solid var(--rule); border-radius:8px }
 .menu-body nav { display:grid }
-.map-controls { display:flex; align-items:center; gap:10px; padding:8px 16px; background:var(--panel); border-bottom:1px solid var(--rule) }
 .topbar-actions { margin-left:auto; display:flex; align-items:center; gap:10px }
 .mode-pill { font-size:13px; padding:4px 10px; border-radius:999px; background:var(--notice-bg); color:var(--notice-ink); white-space:nowrap }
 .button { min-height:36px; padding:6px 14px; border:1px solid var(--rule); border-radius:6px; background:var(--panel); font-size:14px; font-weight:500; white-space:nowrap }
@@ -42,17 +38,19 @@ button:focus-visible,a:focus-visible,textarea:focus-visible,select:focus-visible
 .primary { background:var(--teal); border-color:var(--teal); color:var(--panel) }
 .primary:hover:not(:disabled) { background:var(--ink); border-color:var(--ink) }
 
-/* Console grid */
-/* The feed keeps at least 120px; a tall aircraft panel scrolls instead of squeezing it out. */
-.console { flex:1 0 560px; min-height:0; display:grid; grid-template-columns:300px minmax(0,1fr) 380px; grid-template-rows:auto minmax(0,auto) minmax(120px,1fr);
-  grid-template-areas:"about about about" "fleet chart dock" "feed chart dock" }
-.console.exploring { grid-template-columns:300px minmax(0,1fr); grid-template-areas:"about about" "fleet chart" "feed chart" }
-.fleet,.feed,.dock { background:var(--panel); min-width:0 }
-.fleet { grid-area:fleet; border-right:1px solid var(--rule); padding:14px 16px; display:grid; gap:12px; align-content:start; overflow:auto; min-height:0 }
-.feed { grid-area:feed; border-right:1px solid var(--rule); border-top:1px solid var(--rule); padding:14px 16px; overflow:auto; min-height:0 }
-.dock { grid-area:dock; border-left:1px solid var(--rule); padding:14px 18px 24px; overflow:auto; display:grid; gap:14px; align-content:start }
+/* Console: three columns from 1100 px, stacked below. Regions are flex columns; .region-scroll is the one scroller in each. */
+.console { height:calc(100dvh - 57px); min-height:560px; display:grid; grid-template-columns:300px minmax(0,1fr) 380px; grid-template-rows:minmax(0,1fr);
+  grid-template-areas:"list chart agent" }
+.console.exploring { grid-template-columns:300px minmax(0,1fr); grid-template-areas:"list chart" }
+.fleet,.dock { grid-area:auto; background:var(--panel); min-width:0; min-height:0; display:flex; flex-direction:column; overflow:hidden }
+.fleet { grid-area:list; border-right:1px solid var(--rule); padding:14px 16px; gap:12px }
+.dock { grid-area:agent; border-left:1px solid var(--rule) }
+.dock-body { padding:14px 18px 24px; display:grid; gap:14px; align-content:start }
+.region-scroll { flex:1; min-height:0; overflow:auto }
 /* The strip, tile notice and legend stack over the map in flow: the strip stays on top in the console and joins the bottom stack while exploring. */
-.chart { grid-area:chart; position:relative; overflow:hidden; min-height:0; background:var(--ground); display:flex; flex-direction:column; justify-content:flex-end; align-items:flex-start; gap:6px; padding:12px }
+.chart { grid-area:chart; position:relative; isolation:isolate; overflow:hidden; min-height:0; background:var(--ground); display:flex; flex-direction:column; justify-content:flex-end; align-items:flex-start; gap:6px; padding:12px }
+.card { grid-area:chart; align-self:start; justify-self:start; z-index:900; margin:100px 12px 12px; width:300px; max-height:calc(100% - 112px); display:flex; flex-direction:column; min-height:0;
+  background:var(--panel); border:1px solid var(--ink); border-radius:14px; padding:12px 14px }
 .panel-head { display:flex; align-items:baseline; justify-content:space-between; gap:8px }
 .panel-head h2 { font-size:15px; font-weight:600; white-space:nowrap }
 .count { color:var(--dim) }
@@ -62,21 +60,24 @@ button:focus-visible,a:focus-visible,textarea:focus-visible,select:focus-visible
 .fl-name { font-weight:500 }
 .notice { font-size:13px; padding:8px 10px; border-radius:4px; background:var(--notice-bg); color:var(--notice-ink) }
 
-/* Medium */
+/* Medium: narrower side columns keep the map above 480 px at 1100. */
 @media (max-width:1180px) {
   .console { grid-template-columns:260px minmax(0,1fr) 340px }
   .console.exploring { grid-template-columns:260px minmax(0,1fr) }
 }
-/* Narrow: stack, chart first, agent right under it so its 503 state is on the first screen; the strip keeps stage names only. */
-@media (max-width:860px) {
-  .console,.console.exploring { display:flex; flex-direction:column; flex:none }
+/* Stacked: map, card, sidebar, agent; the document is the only scroller. */
+@media (max-width:1099px) {
+  .console,.console.exploring { display:flex; flex-direction:column; height:auto; min-height:0 }
   .chart { order:0; height:320px; flex:none }
   .exploring .chart { height:62dvh }
-  .fleet,.feed,.dock { border:0; border-top:1px solid var(--rule) }
-  .dock { order:1 }
-  .fleet { order:3; overflow:visible }
-  .feed { order:4; overflow:visible }
-  .mode-pill,.brand-name { display:none }
+  .card { order:1; width:auto; max-width:none; max-height:none; margin:12px }
+  .fleet { order:2 }
+  .dock { order:3 }
+  .fleet,.dock { border:0; border-top:1px solid var(--rule); overflow:visible }
+  .region-scroll { overflow:visible }
+}
+@media (max-width:860px) {
+  .brand-name { display:none }
   .topbar-actions.wide { display:none }
   .topbar-menu { display:block }
 }

@@ -13,7 +13,9 @@ export default function AircraftList({ aircraft, selected, onSelect, emptyMessag
     const [opened, setOpened] = useState<Record<string, boolean>>({}), [query, setQuery] = useState("");
     const q = query.trim().toLowerCase();
     const shown = useMemo(() => q ? aircraft.filter(a => (a.observation.callsign ?? "").trim().toLowerCase().includes(q) || a.observation.icao24.toLowerCase().includes(q)) : aircraft, [aircraft, q]);
-    const groups = useMemo(() => groupAircraft(shown), [shown]);
+    // When every aircraft is in the "other" group, "Other" names nothing, so the heading says what it holds.
+    const lone = aircraft.length > 0 && aircraft.every(a => callsignGroup(a.observation.callsign).kind === "other");
+    const groups = useMemo(() => groupAircraft(shown).map(g => lone && g.group.kind === "other" ? { ...g, group: { ...g.group, label: "All Callsigns" } } : g), [shown, lone]);
     // The selected aircraft's group opens whenever the selection changes, from any source. Keyed on the selection only so a poll never reopens a group the visitor closed.
     const latest = useRef(aircraft); useEffect(() => { latest.current = aircraft; });
     useEffect(() => { const a = selected ? latest.current.find(x => x.observation.icao24 === selected) : undefined; if (a) { const key = callsignGroup(a.observation.callsign).key; setOpened(o => ({ ...o, [key]: true })); } }, [selected]);

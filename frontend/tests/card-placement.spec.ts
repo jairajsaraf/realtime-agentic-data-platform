@@ -33,3 +33,11 @@ test("narrow: the sticky header does not cover the card heading", async ({ page 
     expect(h!.y + h!.height).toBeLessThanOrEqual(700);
   }).toPass();
 });
+
+test("a fleet with only non-airline callsigns has one All Callsigns group", async ({ page }) => {
+  await load(page, 1440, 900);
+  await expect(page.locator("#aircraft-list .group-head")).toHaveCount(1);
+  await expect(page.locator("#aircraft-list .group-head")).toContainText("All Callsigns");
+  await page.getByLabel("Find callsign or ICAO24").fill("DEMO0");
+  await expect(page.locator("#aircraft-list .group-head")).toContainText("All Callsigns");
+});

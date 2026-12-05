@@ -249,6 +249,19 @@ class _TextTap(BaseCallbackHandler):
             self._on_event("text", {"turn": self._guard.turns + 1, "text": text})
 
 
+def _is_refusal(message: AIMessage) -> bool:
+    """Chat Completions finish_reason, or the Responses API form (langchain-openai base.py):
+    incomplete_details.reason in response_metadata, or a "refusal" content block."""
+    meta = message.response_metadata
+    if meta.get("finish_reason") == "content_filter":
+        return True
+    if (meta.get("incomplete_details") or {}).get("reason") == "content_filter":
+        return True
+    return isinstance(message.content, list) and any(
+        isinstance(b, dict) and b.get("type") == "refusal" for b in message.content
+    )
+
+
 def _reply_text(message: AIMessage) -> str:
     return message.content if isinstance(message.content, str) else message.text
 
@@ -431,7 +444,7 @@ def run_agent(
     reply = guard.last_reply
     # OpenAI-compatible endpoints report a safety refusal as finish_reason "content_filter"; the
     # text is then a cut-off fragment, not an answer.
-    if reply is not None and reply.response_metadata.get("finish_reason") == "content_filter":
+    if reply is not None and _is_refusal(reply):
         return AgentResult(
             answer=_REFUSAL_ANSWER,
             provenance=provenance,

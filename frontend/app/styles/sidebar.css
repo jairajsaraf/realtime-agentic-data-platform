@@ -12,6 +12,7 @@
 .group-count { color:var(--dim); font-weight:500 }
 .chev { display:inline-block; color:var(--dim); transition:transform .15s }
 .group-head[aria-expanded="true"] .chev { transform:rotate(90deg) }
+@media (prefers-reduced-motion: reduce) { .chev { transition:none } }
 .fleet-list { display:grid; gap:2px; margin:0 0 6px; padding:0; list-style:none }
 .fleet-list[hidden] { display:none }
 .fleet-list button { display:flex; width:100%; align-items:center; gap:8px; padding:6px 10px; border:0; border-left:3px solid transparent; border-radius:0 4px 4px 0; background:transparent; text-align:left; font-size:14px }

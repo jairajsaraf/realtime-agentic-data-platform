@@ -73,6 +73,19 @@ test("reduced motion: the marker glyph does not fade in", async ({ page }) => {
   expect((await seen.jsonValue()).n).toBe(0);
 });
 
+test("reduced motion: the group chevron does not transition", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await mocks(page);
+  await page.goto("/");
+  const head = page.locator('#aircraft-list .group-head:not([aria-disabled="true"])').first();
+  await expect(head).toBeVisible();
+  const before = await head.getAttribute("aria-expanded");
+  // The transition lasts 150 ms, so click and read in one step.
+  const running = await head.evaluate(el => { (el as HTMLElement).click(); return el.querySelector(".chev")!.getAnimations().length; });
+  expect(await head.getAttribute("aria-expanded")).not.toBe(before);
+  expect(running).toBe(0);
+});
+
 test("error boundary: the skip link focuses the main region when the list is missing", async ({ page }) => {
   // A callsign that is not a string passes response validation but throws while rendering.
   await mocks(page, frame([{ ...row, callsign: 123 }]));

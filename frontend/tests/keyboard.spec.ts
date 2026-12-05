@@ -44,7 +44,7 @@ test("tab order on / follows the page from the skip link to the composer", async
   await mocks(page, [three]);
   await page.goto("/");
   await expect(page.locator("#aircraft-list .group-head").first()).toBeVisible();
-  await page.locator("#aircraft-list .group-head").first().click(); // opens UAL so its rows are tabbable
+  await expect(page.locator("#aircraft-list .group-head").first()).toHaveAttribute("aria-expanded", "true"); // UAL is the largest group, open by default, so its rows are tabbable
   await page.getByRole("link", { name: "Skip to aircraft list" }).focus();
   const seen: string[] = [await label(page)];
   for (let i = 0; i < 40; i++) { await page.keyboard.press("Tab"); const l = await label(page); seen.push(l); if (l === "question") break; }

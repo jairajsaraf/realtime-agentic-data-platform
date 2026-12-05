@@ -13,7 +13,7 @@ async function mocks(page: Page, observations: unknown[] = mixed) {
 }
 const headers = (page: Page) => page.locator("#aircraft-list .group-head");
 
-test("groups are ordered and collapsed by default", async ({ page }) => {
+test("groups are ordered and the largest opens by default", async ({ page }) => {
   await mocks(page);
   await page.goto("/");
   await expect(headers(page)).toHaveCount(5);
@@ -22,7 +22,11 @@ test("groups are ordered and collapsed by default", async ({ page }) => {
     expect.stringContaining("United Airlines · UAL"), expect.stringContaining("American Airlines · AAL"), expect.stringContaining("British Airways · BAW"),
     expect.stringContaining("Other Callsigns"), expect.stringContaining("No Callsign"),
   ]);
-  for (const h of await headers(page).all()) await expect(h).toHaveAttribute("aria-expanded", "false");
+  await expect(headers(page).first()).toHaveAttribute("aria-expanded", "true"); // UAL has the most aircraft
+  for (const h of (await headers(page).all()).slice(1)) await expect(h).toHaveAttribute("aria-expanded", "false");
+  const summary = page.locator(".platform-line");
+  await expect(summary).toBeVisible();
+  await expect(summary.getByRole("link", { name: "How It's Built" })).toHaveAttribute("href", "/how-its-built");
   await expect(page.getByText("Select an aircraft to inspect it on the map.")).toBeVisible();
   await expect(page.getByText("Grouped by the first three letters of the callsign.")).toBeVisible();
 });
@@ -30,10 +34,11 @@ test("groups are ordered and collapsed by default", async ({ page }) => {
 test("clicking a header expands its group", async ({ page }) => {
   await mocks(page);
   await page.goto("/");
-  await headers(page).first().click();
-  await expect(headers(page).first()).toHaveAttribute("aria-expanded", "true");
+  await headers(page).nth(1).click();
+  await expect(headers(page).nth(1)).toHaveAttribute("aria-expanded", "true");
+  await expect(page.locator('#aircraft-list [data-icao24="a00003"]')).toBeVisible();
   await expect(page.locator('#aircraft-list [data-icao24="a00001"]')).toBeVisible();
-  await expect(page.locator('#aircraft-list [data-icao24="a00003"]')).toHaveCount(0);
+  await expect(page.locator('#aircraft-list [data-icao24="a00006"]')).toHaveCount(0);
 });
 
 test("selecting from the map expands the group and presses the row", async ({ page }) => {
@@ -124,8 +129,9 @@ test("no match shows a message, and clearing restores the groups", async ({ page
   await expect(page.getByText('No aircraft match "zzz".')).toBeVisible();
   await find.fill("");
   await expect(headers(page)).toHaveCount(5);
-  await expect(headers(page).nth(0)).toHaveAttribute("aria-expanded", "false");
+  await expect(headers(page).nth(0)).toHaveAttribute("aria-expanded", "true");
   await expect(headers(page).nth(1)).toHaveAttribute("aria-expanded", "true");
+  await expect(headers(page).nth(2)).toHaveAttribute("aria-expanded", "false");
 });
 
 test("header clicks during a filter do not change the restored state", async ({ page }) => {
@@ -156,7 +162,7 @@ test("expanding the largest group never grows the document", async ({ page }) =>
   for (const size of [{ width: 1440, height: 900 }, { width: 1280, height: 720 }]) {
     await page.setViewportSize(size);
     await page.goto("/");
-    await headers(page).first().click();
+    await expect(headers(page).first()).toHaveAttribute("aria-expanded", "true"); // opens by default
     await expect(page.locator("#aircraft-list [data-icao24]")).toHaveCount(30);
     expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBeLessThanOrEqual(size.height);
   }

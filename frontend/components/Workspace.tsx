@@ -1,4 +1,5 @@
 "use client";
+import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { deriveAircraft, type MapFrame } from "../lib/map-data";
 import { reply } from "../lib/api";
@@ -70,7 +71,7 @@ export default function Workspace() {
     return <>
  <main id="content" className={`console ${exploring ? "exploring" : ""}`}>
   <h1 className="sr-only">Live Map</h1>
-  <AircraftList aircraft={data.aircraft} selected={selectedId} onSelect={selectFromList} emptyMessage={mapError || (!frame ? "Waiting for observation data…" : "No valid positions in this window.")}>
+  <AircraftList lead={<p className="fine-print platform-line">Aircraft positions are ingested in micro-batches into an Apache Iceberg lakehouse, served by a read-only API, and queried by an AI agent. <Link href="/how-its-built">How It&apos;s Built</Link></p>} aircraft={data.aircraft} selected={selectedId} onSelect={selectFromList} emptyMessage={mapError || (!frame ? "Waiting for observation data…" : "No valid positions in this window.")}>
    {frame && frame.mode !== "opensky" && <p className="notice">Demo data is synthetic: 5 aircraft and 155 observations. Real OpenSky data is not used in this demo.</p>}
    {frame?.partial && <p className="notice">Partial read: sampled historical observations, not current fleet state.</p>}
    {data.markerLimited && <p className="notice">Only 200 aircraft markers are displayed.</p>}

@@ -12,7 +12,7 @@ async function mocks(page: Page, observations: unknown[]) {
 }
 const open = async (page: Page, id = "f00003") => {
   await page.goto("/");
-  // Groups start collapsed (a lone group starts open): expand every closed one so any aircraft row renders.
+  // The largest group starts open: expand every closed one so any aircraft row renders.
   const row = page.locator(`#aircraft-list [data-icao24="${id}"]`);
   await expect(page.locator("#aircraft-list .group-head").first()).toBeVisible();
   const closed = page.locator("#aircraft-list .group-head[aria-expanded=false]");

@@ -27,7 +27,7 @@ const scrollers = (page: Page) => page.evaluate(() => {
   return { found, docScrolls: d.scrollHeight > d.clientHeight, docHeight: d.scrollHeight };
 });
 const load = async (page: Page, w: number, h: number) => { await mocks(page); await page.setViewportSize({ width: w, height: h }); await page.goto("/"); await expect(page.locator("#aircraft-list .group-head").first()).toBeVisible(); };
-const openCard = async (page: Page) => { await page.locator("#aircraft-list .group-head").first().click(); await page.locator("#aircraft-list [data-icao24]").first().click(); await expect(page.locator(".card")).toBeVisible(); };
+const openCard = async (page: Page) => { await expect(page.locator("#aircraft-list .group-head").first()).toHaveAttribute("aria-expanded", "true"); await page.locator("#aircraft-list [data-icao24]").first().click(); await expect(page.locator(".card")).toBeVisible(); };
 
 test("1440x900: at most two inner scrollers and the document stays put", async ({ page }) => {
   await load(page, 1440, 900);

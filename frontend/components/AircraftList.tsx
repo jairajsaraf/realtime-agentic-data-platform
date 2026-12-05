@@ -19,9 +19,9 @@ export default function AircraftList({ aircraft, selected, onSelect, emptyMessag
     // The selected aircraft's group opens whenever the selection changes, from any source. Keyed on the selection only so a poll never reopens a group the visitor closed.
     const latest = useRef(aircraft); useEffect(() => { latest.current = aircraft; });
     useEffect(() => { const a = selected ? latest.current.find(x => x.observation.icao24 === selected) : undefined; if (a) { const key = callsignGroup(a.observation.callsign).key; setOpened(o => ({ ...o, [key]: true })); } }, [selected]);
-    // A lone group opens once, when groups first appear; later polls never re-derive it.
+    // The largest group (ties: first in order) opens once, when groups first appear; later polls never re-derive it.
     const seeded = useRef(false);
-    useEffect(() => { if (seeded.current || q || groups.length === 0) return; seeded.current = true; if (groups.length === 1) { const key = groups[0].group.key; setOpened(o => ({ [key]: true, ...o })); } }, [groups, q]);
+    useEffect(() => { if (seeded.current || q || groups.length === 0) return; seeded.current = true; const big = groups.reduce((m, g) => g.items.length > m.items.length ? g : m), key = big.group.key; setOpened(o => ({ [key]: true, ...o })); }, [groups, q]);
     const isOpen = (key: string) => q ? true : opened[key] ?? false;
     return <section className="fleet" id="aircraft-list" tabIndex={-1} aria-labelledby="aircraft-title">
    <div className="panel-head"><h2 id="aircraft-title">Aircraft</h2><span className="count data" aria-hidden={q ? true : undefined}>{q ? `${shown.length} of ${aircraft.length}` : aircraft.length}</span></div>

@@ -71,11 +71,11 @@ export default function Workspace() {
  <main id="content" className={`console ${exploring ? "exploring" : ""}`}>
   <h1 className="sr-only">Live Map</h1>
   <AircraftList aircraft={data.aircraft} selected={selectedId} onSelect={selectFromList} emptyMessage={mapError || (!frame ? "Waiting for observation data…" : "No valid positions in this window.")}>
-   {frame?.mode !== "opensky" && <p className="notice">Demo data is synthetic: 5 aircraft and 155 observations. Real OpenSky data is not used in this demo.</p>}
+   {frame && frame.mode !== "opensky" && <p className="notice">Demo data is synthetic: 5 aircraft and 155 observations. Real OpenSky data is not used in this demo.</p>}
    {frame?.partial && <p className="notice">Partial read: sampled historical observations, not current fleet state.</p>}
    {data.markerLimited && <p className="notice">Only 200 aircraft markers are displayed.</p>}
    {mapError && frame && <p className="notice">Refresh failed. Previously fetched observations remain displayed: {mapError}</p>}
-   <p className="fine-print">Trail segments connect observed samples. They do not establish a complete flown route.</p>
+   {frame && <p className="fine-print">Trail segments connect observed samples. They do not establish a complete flown route.</p>}
   </AircraftList>
   <MapPanel frame={frame} aircraft={data.aircraft} selected={selectedId} exploring={exploring} onSelect={select} onToggleExplore={toggleMap} exploreButtonRef={exploreButton} mapTitleRef={mapTitle} mapRegionRef={mapRegion}/>
   {aircraft && frame && <AircraftCard aircraft={aircraft} frame={frame} focusHeading={selection?.from === "map"} onClose={close}/>}

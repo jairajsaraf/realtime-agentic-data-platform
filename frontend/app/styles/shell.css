@@ -74,7 +74,8 @@ main[tabindex="-1"]:focus { outline:none }
   .chart { order:0; height:320px; flex:none }
   .exploring .chart { height:62dvh }
   .card,.exploring .card { order:1; justify-self:stretch; width:auto; max-width:none; max-height:none; margin:12px }
-  .fleet { order:2 }
+  /* Reserve the loaded height so the agent dock below does not jump when the first frame arrives (mobile CLS). */
+  .fleet { order:2; min-height:480px }
   .dock { order:3 }
   .fleet,.dock { border:0; border-top:1px solid var(--rule); overflow:visible }
   .region-scroll { overflow:visible }

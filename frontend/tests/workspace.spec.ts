@@ -239,3 +239,16 @@ test("a decision_pending 409 re-renders the card and keeps the session", async (
     await expect(page.locator('.error[role="alert"]')).toContainText("Approve or reject");
     expect(await page.evaluate(() => sessionStorage.getItem("rtdp-demo-session"))).toBe("srv-keep");
 });
+
+test("a failed refresh keeps the last frame and shows the notice", async ({ page }) => {
+    let reads = 0;
+    await page.route("**/api/map", route => ++reads === 1
+        ? route.fulfill({ json: { snapshot_id: "6939771386946905263", mode: "synthetic", partial: false, window: { start: "2026-10-29T12:00:00Z", end: "2026-10-29T12:15:00Z" }, observations: [observation] } })
+        : route.fulfill({ status: 503, json: { detail: { message: "map down" } } }));
+    await page.goto("/");
+    await expect(page.locator("#aircraft-list .group-head").first()).toBeVisible();
+    await expect(page.getByText(/Refresh failed/)).toHaveCount(0);
+    await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+    await expect(page.getByText("Refresh failed. Previously fetched observations remain displayed: map down")).toBeVisible();
+    await expect(page.locator("#aircraft-list .group-head").first()).toBeVisible();
+});

@@ -71,3 +71,14 @@ test("reduced motion: nothing animates after a selection", async ({ page }) => {
   await openRow(page);
   await expect.poll(() => page.evaluate(() => document.getAnimations().length)).toBe(0);
 });
+
+test("error boundary: the skip link focuses the main region when the list is missing", async ({ page }) => {
+  // A callsign that is not a string passes response validation but throws while rendering.
+  await mocks(page, frame([{ ...row, callsign: 123 }]));
+  await page.goto("/");
+  const main = page.locator("main#content");
+  await expect(page.getByRole("heading", { name: "The workspace could not display this response." })).toBeVisible();
+  await page.locator(".skip-link").focus();
+  await page.keyboard.press("Enter");
+  await expect(main).toBeFocused();
+});

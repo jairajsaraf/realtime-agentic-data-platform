@@ -19,7 +19,7 @@ function Links() {
 export default function SiteHeader() {
   const pathname = usePathname(), home = pathname === "/";
   return <>
-    <a className="skip-link" href={home ? "#aircraft-list" : "#content"}>{home ? "Skip to aircraft list" : "Skip to content"}</a>
+    <a className="skip-link" href={home ? "#aircraft-list" : "#content"} onClick={e => { if (home && !document.getElementById("aircraft-list")) { e.preventDefault(); document.getElementById("content")?.focus(); } }}>{home ? "Skip to aircraft list" : "Skip to content"}</a>
     <header className="topbar">
       <Link className="brand" href="/"><span className="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18"><path d="M12 2.5 14.6 9 21.5 12.5v2L14 12.6V18l2.4 2v1.5L12 20.3l-4.4 1.2V20l2.4-2v-5.4L2.5 14.5v-2L9.4 9z" fill="currentColor"/></svg></span><span><strong>RTDP</strong><span className="brand-name"> / Aviation Workspace</span></span></Link>
       <div className="topbar-actions wide"><Links/></div>

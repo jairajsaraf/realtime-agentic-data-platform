@@ -11,5 +11,5 @@ const embed = {name:"embed",testDir:"./tests/embed",testIgnore:[],use:{baseURL:e
 export default defineConfig({
   testDir:"./tests",fullyParallel:true,testIgnore:["**/visual/**","**/embed/**"],
   projects:external ? [main] : [main, embed],
-  webServer:external ? undefined : [server(port,baseURL,{}),server(embedPort,embedURL,{RTDP_DATADOG_EMBED_URL:"https://app.datadoghq.com/embed/fake-dashboard",NEXT_DIST_DIR:".next-embed"})],
+  webServer:external ? undefined : [server(port,baseURL,{}),server(embedPort,embedURL,{RTDP_DATADOG_EMBED_URL:"https://app.datadoghq.com/embed/fake-dashboard",PW_NEXT_DIST_DIR:".next-embed"})],
 });

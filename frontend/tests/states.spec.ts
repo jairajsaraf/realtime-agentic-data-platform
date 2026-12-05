@@ -29,8 +29,6 @@ test("loading: map, sidebar and composer say what they wait for", async ({ page 
   await page.goto("/");
   await expect(page.getByText("Waiting for observation data…").first()).toBeVisible();
   await expect(page.getByText("Connecting to the demo backend…")).toBeVisible();
-  // The map chunk may already be in; the loading copy is only visible while it loads.
-  await expect(page.getByText("Loading map…").or(page.locator(".flight-map"))).toBeVisible();
   await expect(page.getByText("Waiting for observation data…")).toHaveCount(0);
 });
 

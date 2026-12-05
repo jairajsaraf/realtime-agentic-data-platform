@@ -175,7 +175,7 @@ is no auth, rate limiting, or caching yet.
 tables or data. It
 is built on LangChain's `create_agent` and talks to any OpenAI-compatible
 endpoint through `RTDP_AGENT_BASE_URL`, `RTDP_AGENT_MODEL`, and `RTDP_AGENT_API_KEY`. Claude
-Haiku 5.5 also needs `RTDP_AGENT_TEMPERATURE=1`; lower values return HTTP 400 (RUNBOOK section G).
+Haiku 5.5 needs `RTDP_AGENT_TEMPERATURE=1`; lower values return HTTP 400 (RUNBOOK section G).
 
 - Tools come from the live OpenAPI schema through a read-only allowlist of GET endpoints, plus
   two composite tools, `diagnose_data_quality` and `summarize_flights`. No data tool writes. In
@@ -232,8 +232,8 @@ The live demo at <https://rtdp-aviation.vercel.app> has two parts:
   on one Oracle Cloud VM, behind Caddy ([`deploy/vps/`](deploy/vps/)). It polls OpenSky
   `/states/all` for one bounding box around Dallas, Austin and Houston every 60 s and appends each
   micro-batch to a temporary `file://` warehouse. The map and the agent read that warehouse
-  through the read API's routes, in-process. The agent runs on Claude Haiku 5.5 through
-  Anthropic's OpenAI-compatible endpoint, set only through the `RTDP_AGENT_*` settings, and it
+  through the read API's routes, in-process. The agent runs on OpenAI `gpt-6-luna`
+  (earlier Claude Haiku 5.5), set only through the `RTDP_AGENT_*` settings, and it
   stays read-only. Admission is capped at 60 model runs per hour per backend process.
 
 Conversation memory is opt-in. A client sends an `X-Demo-Session` header, the server issues a
@@ -324,8 +324,8 @@ shared Datadog dashboard behind a toggle. The Compose-era dashboard, monitors, a
 - Demo conversations and pending approvals live in process memory only. A restart or deploy loses
   them, including a proposal awaiting a decision. This is by design.
 - Not verified live: whether Server-Sent Events from `/demo/ask/stream` stream unbuffered through
-  proxies, CDNs and the Gradio mount (tests cover it in-process only), and whether Claude Haiku
-  5.5 proposes `refresh_map` in live use (tests use a scripted model).
+  proxies, CDNs and the Gradio mount (tests cover it in-process only), and whether the live model
+  proposes `refresh_map` in live use (tests use a scripted model).
 - RAG is lexical keyword retrieval (`search_docs`), not semantic or vector retrieval. The eval
   does not cover it or the approval step.
 

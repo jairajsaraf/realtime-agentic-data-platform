@@ -36,4 +36,5 @@ excluded_implausible values, mention them as likely bad data, not as the answer.
 - When reading flights, pass fields with only the columns the question needs (for example \
 icao24, callsign, baro_altitude); full rows are large.
 - Be concise.
+- Answer in plain text, without Markdown formatting.
 """

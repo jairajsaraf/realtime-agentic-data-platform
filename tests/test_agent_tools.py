@@ -1424,3 +1424,43 @@ def test_fts5_available_in_ci():
         pytest.skip("no FTS5 in this Python")
     finally:
         con.close()
+
+
+def test_blank_optional_args_are_treated_as_omitted():
+    rows = [
+        {"icao24": f"a{i % 3}", "callsign": "C", "baro_altitude": float(i), "event_time": "t"}
+        for i in range(9)
+    ]
+    recorded = {
+        "start": "1970-01-01T00:00:00Z",
+        "end": "2100-01-01T00:00:00Z",
+        "icao24": "",
+        "as_of_snapshot_id": "",
+        "top_by": "baro_altitude",
+        "top_n": 5,
+        "last_minutes": 0,
+        "on_ground": False,
+    }
+    omitted = {k: v for k, v in recorded.items() if k not in ("icao24", "as_of_snapshot_id")}
+    out = []
+    for args in (recorded, omitted):
+        handler, calls = _paged_flights(rows)
+        executor = ApiToolExecutor("http://test", _client(handler), static_registry())
+        result = executor.execute(SUMMARY_TOOL_NAME, args)
+        assert result.ok is True
+        assert all("icao24" not in c for c in calls)
+        assert "icao24" not in result.params and "as_of_snapshot_id" not in result.params
+        out.append((result.data["rows"], result.data["distinct_aircraft"]))
+    assert out[0] == out[1] == (9, 3)
+
+
+def test_blank_icao24_on_a_list_tool_is_not_sent():
+    seen = []
+    executor = ApiToolExecutor("http://test", _client(_rows_handler(seen)), static_registry())
+    assert executor.execute("flights", {"icao24": "  "}).ok is True
+    assert "icao24" not in seen[0]
+
+
+def test_blank_required_param_still_reports_missing():
+    result = _noop_executor().execute("flights_bbox", {"min_lat": ""})
+    assert result.ok is False and "missing required parameter 'min_lat'" in result.error

@@ -165,6 +165,26 @@ def test_content_filter_reply_is_incomplete_not_an_answer():
     assert "GET /flights @ snapshot 1" in result.citation_line()
 
 
+@pytest.mark.parametrize(
+    "reply",
+    [
+        AIMessage(
+            content="M",
+            response_metadata={
+                "status": "incomplete",
+                "incomplete_details": {"reason": "content_filter"},
+            },
+        ),
+        AIMessage(content=[{"type": "refusal", "refusal": "I cannot help with that."}]),
+    ],
+)
+def test_responses_api_refusal_is_incomplete_not_an_answer(reply):
+    result = _run("q", ScriptedChatModel([reply]), _FakeExecutor({}))
+
+    assert result.complete is False
+    assert result.error == "model refused (content_filter)"
+
+
 def test_tool_call_budget_caps_executions_within_one_response():
     # One assistant message emits 3 tool calls; the budget of 2 must stop the 3rd from executing.
     script = [

@@ -208,7 +208,24 @@ $env:RTDP_AGENT_API_KEY  = "<your key>"
 #   $env:RTDP_AGENT_EXTRA_BODY (JSON merged into each request)
 ```
 
-The live demo runs Claude Haiku 5.5 through Anthropic's OpenAI-compatible endpoint:
+The live demo runs OpenAI `gpt-6-luna`. No eval has been run on it; the recorded eval runs used
+Claude Haiku 5.5.
+
+```powershell
+$env:RTDP_AGENT_BASE_URL    = "https://api.openai.com/v1"
+$env:RTDP_AGENT_MODEL       = "gpt-6-luna"
+$env:RTDP_AGENT_TEMPERATURE = "1"
+$env:RTDP_AGENT_EXTRA_BODY  = '{"reasoning": {"effort": "low"}}'
+```
+
+langchain-openai sends `gpt-6*` models with tools through the OpenAI Responses API, so reasoning
+must be set as `{"reasoning": {"effort": ...}}`; `reasoning_effort` returns HTTP 400. A refusal
+arrives as an incomplete response with reason `content_filter` or a `refusal` content block; the
+agent reports both as incomplete, like the Haiku case below. Effort `none` looped until the tool
+budget ran out in a live run on 2026-12-05; `low` answered.
+
+Alternative, Claude Haiku 5.5 through Anthropic's OpenAI-compatible endpoint (the earlier demo
+model):
 
 ```powershell
 $env:RTDP_AGENT_BASE_URL    = "https://api.anthropic.com/v1/"
@@ -390,7 +407,7 @@ Settings (`RTDP_*`): `RTDP_OTEL_ENABLED`, `RTDP_OTEL_SERVICE_NAME`,
 Inject secrets at run time — **Doppler** (`doppler run -- docker compose ...`) or a local,
 gitignored `.env` (copy `deploy/.env.example`). No keys are committed; there is no Python Doppler
 dependency. The agent's LLM stays **external and config-driven** (`RTDP_AGENT_*`; any
-OpenAI-compatible endpoint, and the live demo uses Claude Haiku 5.5) — not self-hosted, no
+OpenAI-compatible endpoint, and the live demo uses OpenAI `gpt-6-luna`) — not self-hosted, no
 GPU/inference provisioning, and **neither CI nor `/health` depends on it**.
 
 ### 5. CI/CD (validate -> publish -> gated deploy)
@@ -651,7 +668,7 @@ The demo backends (VM and Space) get the `search_docs` tool because the tracked 
 installed package.
 
 Not verified: whether Server-Sent Events from `/demo/ask/stream` stream unbuffered through proxies,
-CDNs and the Gradio mount (tests cover it in-process only), and whether Claude Haiku 5.5 proposes
+CDNs and the Gradio mount (tests cover it in-process only), and whether the live model proposes
 `refresh_map` in live use (tests use a scripted model).
 
 Local check:
@@ -1151,7 +1168,7 @@ retired host was replaced by the `deploy-space` and `deploy-vps` jobs.
 Runtime config flows through `RTDP_*` settings; secrets are injected at run time (**Doppler**
 preferred for a host, or a local gitignored `.env`) — **no keys are committed and there is no
 Python Doppler dependency**. The agent's model stays **external and config-driven** via the
-OpenAI-compatible boundary (any such endpoint; the live demo uses Claude Haiku 5.5) — **not**
+OpenAI-compatible boundary (any such endpoint; the live demo uses OpenAI `gpt-6-luna`) — **not**
 self-hosted, no
 GPU/inference provisioning, and **neither CI nor `/health` ever depends on it**.
 
@@ -1243,7 +1260,7 @@ The fixed window ends at 2026-10-29T12:15:00Z; it is not a current flight feed.
 
 For the model, set the existing `RTDP_AGENT_BASE_URL`, `RTDP_AGENT_MODEL` and
 `RTDP_AGENT_API_KEY` only in the approved server environment. The live demo uses
-Claude Haiku 5.5 (section G.2 lists its settings). Missing model configuration disables agent
+OpenAI `gpt-6-luna` (section G.2 lists its settings). Missing model configuration disables agent
 submission while retaining authenticated map reads. Never test live calls
 without separate approval. No UI control starts ingestion.
 
@@ -1344,7 +1361,7 @@ rules. Also allow ingress 22/80/443 in the OCI security list. IPv6 is not config
 names as the Space (`deploy/hf-space/README.md`): `RTDP_DEMO_DATA_MODE=opensky`,
 `RTDP_OPENSKY_CLIENT_ID`, `RTDP_OPENSKY_CLIENT_SECRET`, `RTDP_DEMO_SERVICE_TOKEN` (same value as
 the frontend's), `RTDP_AGENT_BASE_URL`, `RTDP_AGENT_MODEL`, `RTDP_AGENT_API_KEY` (for Claude Haiku
-5.5 also `RTDP_AGENT_TEMPERATURE=1`; see section G.2), optional `RTDP_AGENT_MAX_TURNS` (the demo
+5.5 also `RTDP_AGENT_TEMPERATURE=1`; for `gpt-6-luna` see section G.2), optional `RTDP_AGENT_MAX_TURNS` (the demo
 clamps it to 1–10, default 4), optional `RTDP_OTEL_*`, plus `RTDP_STREAM_INTERVAL_SECONDS=60` and `RTDP_OPENSKY_STATES_URL` set to the
 OpenSky `/states/all` URL with the bounding box `lamin=29&lamax=34&lomin=-98.5&lomax=-94.5`
 (Dallas–Fort Worth, Austin and Houston in Texas; 5 x 4 = 20 sq deg, inside the one-credit

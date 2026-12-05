@@ -12,7 +12,7 @@ button:focus-visible,a:focus-visible,textarea:focus-visible,select:focus-visible
 .data { font-family:var(--font-data),Consolas,monospace; font-size:.86em; font-variant-numeric:tabular-nums }
 
 /* Top bar */
-.topbar { position:sticky; top:0; z-index:1100; display:flex; align-items:center; gap:20px; height:56px; padding:0 16px; background:var(--panel); border-bottom:1px solid var(--rule) }
+.topbar { position:sticky; top:0; z-index:1100; display:flex; align-items:center; gap:20px; height:var(--bar); padding:0 16px; background:var(--panel); border-bottom:1px solid var(--rule) }
 .brand-h { font-size:16px; font-weight:400 }
 .brand { display:flex; align-items:center; gap:10px; color:var(--ink); text-decoration:none; white-space:nowrap }
 .brand-mark { display:grid; place-items:center; width:30px; height:30px; border-radius:6px; background:var(--teal); color:var(--panel) }
@@ -40,7 +40,7 @@ main[tabindex="-1"]:focus { outline:none }
 .primary:hover:not(:disabled) { background:var(--ink); border-color:var(--ink) }
 
 /* Console: three columns from 1100 px, stacked below. Regions are flex columns; .region-scroll is the one scroller in each. */
-.console { height:calc(100dvh - 57px); min-height:560px; display:grid; grid-template-columns:300px minmax(0,1fr) 380px; grid-template-rows:minmax(0,1fr);
+.console { height:calc(100dvh - var(--bar)); min-height:560px; display:grid; grid-template-columns:300px minmax(0,1fr) 380px; grid-template-rows:minmax(0,1fr);
   grid-template-areas:"list chart agent" }
 .console.exploring { grid-template-columns:300px minmax(0,1fr); grid-template-areas:"list chart" }
 .fleet,.dock { grid-area:auto; background:var(--panel); min-width:0; min-height:0; display:flex; flex-direction:column; overflow:hidden }

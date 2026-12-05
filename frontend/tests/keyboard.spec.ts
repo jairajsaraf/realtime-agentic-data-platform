@@ -88,3 +88,18 @@ test("Explore select keeps focus on the picker; Escape leaves Explore and focuse
   await page.keyboard.press("Escape");
   await expect(page.getByRole("button", { name: "Explore map" })).toBeFocused();
 });
+
+test("at 375 the skip link lands the aircraft list just below the sticky bar", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 700 });
+  await mocks(page);
+  await page.goto("/");
+  await expect(page.locator("#aircraft-list")).toBeVisible();
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Enter");
+  await expect(async () => {
+    const bar = (await page.locator(".topbar").boundingBox())!, list = (await page.locator("#aircraft-list").boundingBox())!;
+    expect(bar.height).toBe(57);
+    expect(list.y).toBeGreaterThanOrEqual(bar.y + bar.height);
+    expect(list.y).toBeLessThanOrEqual(bar.y + bar.height + 20);
+  }).toPass();
+});

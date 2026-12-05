@@ -2,13 +2,10 @@
 import { useEffect, useRef, useState } from "react";
 import { reply, validProposal, type Answer, type Proposal, type Status } from "../lib/api";
 import { sseParser } from "../lib/sse";
-import Observability from "./Observability";
 const suggestions = ["How many distinct aircraft are represented in the data?", "What observations are available for DEMO03?", "Are there data-quality issues? Propose fixes without applying them."];
 const SESSION_KEY = "rtdp-demo-session";
 const store = (id?: string | null) => { try { if (id) sessionStorage.setItem(SESSION_KEY, id); else if (id === null) sessionStorage.removeItem(SESSION_KEY); return sessionStorage.getItem(SESSION_KEY); } catch { return null; } };
-export default function AgentPanel({ embedUrl, publicUrl, exploring, onApproved }: {
-    embedUrl: string | null;
-    publicUrl: string | null;
+export default function AgentPanel({ exploring, onApproved }: {
     exploring: boolean;
     onApproved: () => void;
 }) {
@@ -100,6 +97,5 @@ export default function AgentPanel({ embedUrl, publicUrl, exploring, onApproved 
     <div className="composer-footer"><button type="button" className="button primary" disabled={deciding} onClick={() => void decide("approve")}>Approve</button><button type="button" className="button" disabled={deciding} onClick={() => void decide("reject")}>Reject</button></div>
     {deciding && <p className="fine-print" role="status">Sending your decision…</p>}
    </section>}
-   <Observability embedUrl={embedUrl} publicUrl={publicUrl}/>
   </section>;
 }

@@ -1,5 +1,5 @@
+import type { Metadata } from "next";
 import Workspace from "../components/Workspace";
-import PlatformGrid from "../components/PlatformGrid";
-import { dashboardUrl } from "../lib/dashboard";
-export const dynamic = "force-dynamic";
-export default function Page() { return <><Workspace embedUrl={dashboardUrl(process.env.RTDP_DATADOG_EMBED_URL)} publicUrl={dashboardUrl(process.env.RTDP_DATADOG_PUBLIC_URL)}/><PlatformGrid/></>; }
+// A page in the layout's own segment does not get the title template, so the suffix is written out.
+export const metadata: Metadata = { title: "Live Map · RTDP Aviation Workspace" };
+export default function Page() { return <Workspace/>; }

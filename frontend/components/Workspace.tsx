@@ -9,11 +9,7 @@ import AircraftList from "./AircraftList";
 import BuildSteps from "./BuildSteps";
 import LatestObservations from "./LatestObservations";
 import MapPanel from "./MapPanel";
-import ThemeToggle from "./ThemeToggle";
-export default function Workspace({ embedUrl, publicUrl }: {
-    embedUrl: string | null;
-    publicUrl: string | null;
-}) {
+export default function Workspace() {
     const [exploring, setExploring] = useState(false), [frame, setFrame] = useState<MapFrame | null>(null), [mapError, setMapError] = useState(""), [tileError, setTileError] = useState(false), [selected, setSelected] = useState<string | null>(null), [clock, setClock] = useState(Date.now()), [mapTick, setMapTick] = useState(0);
     const exploreButton = useRef<HTMLButtonElement>(null), mapTitle = useRef<HTMLHeadingElement>(null), mapRegion = useRef<HTMLDivElement>(null);
     const failTiles = useCallback(() => setTileError(true), []), select = useCallback((id: string) => setSelected(id), []);
@@ -56,23 +52,19 @@ export default function Workspace({ embedUrl, publicUrl }: {
         exploreButton.current?.focus(); }
     const onApproved = useCallback(() => setMapTick(t => t + 1), []);
     return <div className="app">
- <header className="topbar">
-  <h1 className="brand-h"><a className="brand" href="/"><span className="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18"><path d="M12 2.5 14.6 9 21.5 12.5v2L14 12.6V18l2.4 2v1.5L12 20.3l-4.4 1.2V20l2.4-2v-5.4L2.5 14.5v-2L9.4 9z" fill="currentColor"/></svg></span><span><strong>RTDP</strong><span className="brand-name"> / Aviation workspace</span></span></a></h1>
-  <div className="topbar-actions">
-   <ThemeToggle/>
+ <h1 className="sr-only">Live Map</h1>
+ <div className="map-controls">
    <span className="mode-pill">{frame?.mode === "opensky" ? "OpenSky observations" : "Synthetic data"}</span>
    <button className="button" ref={exploreButton} onClick={toggleMap}>{exploring ? "Back to console" : "Explore map"}</button>
-   <a className="source-link" href="https://github.com/jairajsaraf/realtime-agentic-data-platform" target="_blank" rel="noreferrer">Source on GitHub</a>
-  </div>
- </header>
- <main className={`console ${exploring ? "exploring" : ""}`}>
+ </div>
+ <main id="content" className={`console ${exploring ? "exploring" : ""}`}>
   <div className="about" hidden={exploring}>
    {frame?.mode !== "opensky" && <p className="site-notice">Demo data is synthetic: 5 aircraft and 155 observations. Real OpenSky data is not used in this demo.</p>}
    <BuildSteps/>
   </div>
   {/* DOM order puts the agent first after the static intro for keyboard users; the grid places it visually. */}
-  <AgentPanel embedUrl={embedUrl} publicUrl={publicUrl} exploring={exploring} onApproved={onApproved}/>
-  <section className="fleet" aria-labelledby="fleet-title">
+  <AgentPanel exploring={exploring} onApproved={onApproved}/>
+  <section className="fleet" id="aircraft-list" tabIndex={-1} aria-labelledby="fleet-title">
    <div className="panel-head"><h2 id="fleet-title">Aircraft</h2><span className="count data">{data.aircraft.length}</span></div>
    <AircraftList aircraft={data.aircraft} current={current} onSelect={select}/>
    {aircraft ? <AircraftCard aircraft={aircraft} samples={frame?.observations.filter(o => o.icao24 === current).length ?? 0}/> : <p className="empty">{mapError || (!frame ? "Waiting for observation data…" : "No valid positions in this window.")}</p>}

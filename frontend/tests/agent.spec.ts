@@ -68,6 +68,29 @@ test.describe("timeline", () => {
   });
 });
 
+test("running state shows one row per tool and the draft, then clears on done", async ({ page }) => {
+  await page.addInitScript(() => {
+    const real = window.fetch.bind(window); let ctl: ReadableStreamDefaultController<Uint8Array>;
+    (window as any).push = (t: string) => ctl.enqueue(new TextEncoder().encode(t));
+    window.fetch = (input: any, init?: any) => String(input?.url ?? input).includes("/api/ask") ? Promise.resolve(new Response(new ReadableStream<Uint8Array>({ start(c) { ctl = c; } }), { headers: { "content-type": "text/event-stream" } })) : real(input, init);
+  });
+  await page.goto("/");
+  await ask(page);
+  const frame = (k: string, d: unknown) => `event: ${k}
+data: ${JSON.stringify(d)}
+
+`;
+  await page.evaluate(t => (window as any).push(t), frame("tool_call", { name: "get_flights", args: {}, id: "a" }) + frame("tool_call", { name: "get_flights", args: {}, id: "b" }) + frame("text", { turn: 2, text: "UNIQUE-DRAFT-9" }));
+  await expect(page.locator(".timeline li").filter({ hasText: "get_flights" })).toHaveCount(1);
+  await expect(page.locator(".timeline li").filter({ hasText: "get_flights" })).toContainText("2");
+  await expect(page.getByText("Draft only, not yet the answer.")).toBeVisible();
+  await expect(page.getByText("UNIQUE-DRAFT-9")).toBeVisible();
+  await page.evaluate(t => (window as any).push(t), frame("done", { answer: "Done.", complete: true, error: null, turns: 1, tokens: null, provenance: [], tool_events: [] }));
+  await expect(page.getByText("Done.", { exact: true })).toBeVisible();
+  await expect(page.getByText("UNIQUE-DRAFT-9")).toHaveCount(0);
+  await expect(page.locator(".timeline li")).toHaveCount(0);
+});
+
 test.describe("approval states", () => {
   const withDecision = async (page: Page, answer: string) => {
     await stream(page, sse("proposal", proposal) + sse("done", { ...done, complete: false, answer: "Waiting for approval.", proposal }));

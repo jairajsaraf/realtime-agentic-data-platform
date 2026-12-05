@@ -70,18 +70,18 @@ export default function AgentPanel({ exploring, onApproved }: {
     const liveRows = steps(live), keptRows = answer ? steps(answer.tool_events.map(e => ({ kind: e.event, data: e.data }))) : [];
     return <section className="dock" id="agent" ref={workspace} hidden={exploring} aria-labelledby="agent-title">
    <div className="agent-head"><div className="panel-head"><h2 id="agent-title">Agent</h2><span className="badge">Read-only</span></div>{hasSession && !running && <button type="button" className="button" onClick={newConversation}>New conversation</button>}</div>
-   <div className="agent-thread region-scroll" aria-live="polite">
+   <div className="agent-thread region-scroll">
    {!asked && <p className="dock-intro">Ask a question about the flights on the map. The agent looks up the answer in the flight database and lists every lookup it made. It can suggest refreshing the map, but nothing runs unless you approve it.</p>}
    {asked && <p className="asked"><span className="speaker">You asked</span>{asked}</p>}
    {error && <p className="error" role="alert">{error}</p>}
-   {running && <><Timeline rows={liveRows} extra={draft.text ? <li className="draft"><span className="step-name">Drafting…</span><span className="meta">Draft only, not yet the answer.</span><span className="draft-copy">{draft.text}</span></li> : null}/>{!liveRows.length && !draft.text && <p className="meta">Working on it…</p>}</>}
-   {answer && <section className="answer">
+   {running && <div aria-live="polite"><Timeline rows={liveRows} extra={draft.text ? <li className="draft"><span className="step-name">Drafting…</span><span className="meta">Draft only, not yet the answer.</span><span className="draft-copy">{draft.text}</span></li> : null}/>{!liveRows.length && !draft.text && <p className="meta">Working on it…</p>}</div>}
+   {answer && <section className="answer" aria-live="polite">
     <h3 className="speaker">{answer.complete ? "Agent Answer" : "Incomplete Answer"}</h3>
     <Timeline rows={keptRows}/>
     <p className="answer-copy">{answer.answer}</p>
     {answer.error && <p className="error">{answer.error}</p>}
     <div className="sources"><span className="sources-label">{answer.provenance.length === 1 ? "1 source" : `${answer.provenance.length} sources`}</span>{answer.provenance.length ? <ul>{answer.provenance.map((p, i) => { const m = /^([A-Z]+)\s+(.*)$/.exec(p.endpoint); return <li key={i} className="chip">{m ? <><b>{m[1]}</b><code>{m[2]}</code></> : <code>{p.endpoint}</code>}{p.snapshot_id && <span className="snap">data version <code>{p.snapshot_id}</code></span>}</li>; })}</ul> : <span className="none">No sources were returned.</span>}</div>
-    <p className="meta">{answer.turns} {answer.turns === 1 ? "step" : "steps"} with the model, {answer.tokens !== null ? `${answer.tokens} tokens used` : "token use not reported"}</p>
+    <p className="meta">{answer.turns} {answer.turns === 1 ? "step" : "steps"} with the model{answer.tokens !== null ? `, ${answer.tokens} tokens used` : ""}</p>
     {/* Opening the log scrolls it into the thread's view, so the evidence is not left below the fold. */}
     <details className="evidence" onToggle={e => { if (e.currentTarget.open) e.currentTarget.scrollIntoView({ block: "nearest" }); }}><summary>Inspect executed tools and evidence</summary><div className="term" role="group" aria-label="Lookup log"><div className="term-bar">lookup log: {answer.tool_events.length} {answer.tool_events.length === 1 ? "entry" : "entries"}</div><div className="term-body">{answer.tool_events.map((event, i) => <div key={i} className="term-entry"><div className="term-line"><span className="term-prompt" aria-hidden="true">$</span> <strong>{event.event}</strong></div><pre>{JSON.stringify(event.data, null, 2)}</pre></div>)}</div></div><p className="fine-print">Data-quality checks only cover the sampled time window and row limit.</p></details>
    </section>}

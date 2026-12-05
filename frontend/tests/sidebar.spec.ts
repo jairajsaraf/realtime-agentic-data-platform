@@ -146,3 +146,17 @@ for (const width of [390, 375]) test(`no horizontal overflow at ${width} px with
   await headers(page).first().click();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
+
+test("expanding the largest group never grows the document", async ({ page }) => {
+  const plan: [string, number][] = [["UAL", 30], ["AAL", 25], ["DAL", 20], ["SWA", 15], ["BAW", 6], ["ZZZ", 10]];
+  let i = 1;
+  const many = plan.flatMap(([p, n]) => Array.from({ length: n }, (_, k) => row(`a${String(i++).padStart(5, "0")}`, `${p}${100 + k}`, 28 + (i % 90) / 10, -100 + (i % 80) / 10)));
+  await mocks(page, many);
+  for (const size of [{ width: 1440, height: 900 }, { width: 1280, height: 720 }]) {
+    await page.setViewportSize(size);
+    await page.goto("/");
+    await headers(page).first().click();
+    await expect(page.locator("#aircraft-list [data-icao24]")).toHaveCount(30);
+    expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBeLessThanOrEqual(size.height);
+  }
+});

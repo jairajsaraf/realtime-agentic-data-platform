@@ -215,13 +215,14 @@ Claude Haiku 5.5.
 $env:RTDP_AGENT_BASE_URL    = "https://api.openai.com/v1"
 $env:RTDP_AGENT_MODEL       = "gpt-6-luna"
 $env:RTDP_AGENT_TEMPERATURE = "1"
-$env:RTDP_AGENT_EXTRA_BODY  = '{"reasoning": {"effort": "none"}}'
+$env:RTDP_AGENT_EXTRA_BODY  = '{"reasoning": {"effort": "low"}}'
 ```
 
 langchain-openai sends `gpt-6*` models with tools through the OpenAI Responses API, so reasoning
 must be set as `{"reasoning": {"effort": ...}}`; `reasoning_effort` returns HTTP 400. A refusal
 arrives as an incomplete response with reason `content_filter` or a `refusal` content block; the
-agent reports both as incomplete, like the Haiku case below.
+agent reports both as incomplete, like the Haiku case below. Effort `none` looped until the tool
+budget ran out in a live run on 2026-12-05; `low` answered.
 
 Alternative, Claude Haiku 5.5 through Anthropic's OpenAI-compatible endpoint (the earlier demo
 model):

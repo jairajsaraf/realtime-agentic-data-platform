@@ -586,6 +586,13 @@ class ApiToolExecutor:
         return f"GET {tool.path}" if tool.path else f"agent:{name}"
 
     def _run_tool(self, name: str, arguments: dict) -> ToolResult:
+        # Some models (gpt-6-luna) fill every optional parameter with "" instead of omitting it.
+        # None and blank strings count as absent for every tool; 0 and false stay meaningful.
+        arguments = {
+            k: v
+            for k, v in arguments.items()
+            if v is not None and not (isinstance(v, str) and not v.strip())
+        }
         tool = self._registry.get(name)
         endpoint = self._endpoint(name)
         if tool is None:

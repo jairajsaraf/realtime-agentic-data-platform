@@ -1,6 +1,7 @@
 /* Fleet */
 .fleet .panel-head { padding-bottom:6px; border-bottom:2px solid var(--ink) }
 .fleet-find { display:grid; gap:4px; font-size:13px; font-weight:500 }
+.fleet-find input::placeholder { color:var(--dim); opacity:1 }
 .fleet-find input { min-height:36px; padding:4px 8px; border:1px solid var(--rule); border-radius:6px; background:var(--ground); font:inherit }
 .fleet-groups { display:grid; align-content:start; gap:2px }
 .fleet-group { border-top:1px solid var(--rule) }

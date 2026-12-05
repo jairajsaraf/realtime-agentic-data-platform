@@ -87,7 +87,15 @@ for (const exploring of [false, true]) {
 test("a sub-metre altitude never shows negative zero in the tooltip", async ({ page }) => {
   await mocks(page, [{ ...full, baro_altitude: -0.4, geo_altitude: 0.4 }]);
   await open(page);
-  const spans = page.locator(".card dd span[title]");
+  const spans = page.locator(".card dd .line span[title]");
   await expect(spans).toHaveCount(2);
   for (const t of await spans.evaluateAll(els => els.map(e => e.getAttribute("title")))) expect(t).toBe("0 m");
+});
+
+test("ingest delay is shown in human units with exact seconds in the tooltip", async ({ page }) => {
+  await mocks(page, [{ ...full, ingest_time: "2026-10-29T13:19:05Z" }]);
+  await open(page);
+  const delay = page.locator(".card dd span[title]", { hasText: "h" });
+  await expect(delay).toHaveText("1 h 4 min");
+  await expect(delay).toHaveAttribute("title", "3,845 s");
 });

@@ -35,3 +35,56 @@ test.describe("a poll that removes the focused control", () => {
     await expect(page.locator("#aircraft-list")).toBeFocused();
   });
 });
+
+const three = [row("a00001", "UAL1", 50.1, 3.1), row("a00002", "UAL2", 50.2, 3.3), row("a00003", "AAL1", 50.3, 3.5)];
+const label = (page: Page) => page.evaluate(() => { const e = document.activeElement as HTMLElement; return `${e.classList.contains("aircraft-marker") ? "MARKER:" : ""}${(e.getAttribute("aria-label") || e.id || e.textContent || e.tagName).trim()}`; });
+
+test("tab order on / follows the page from the skip link to the composer", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await mocks(page, [three]);
+  await page.goto("/");
+  await expect(page.locator("#aircraft-list .group-head").first()).toBeVisible();
+  await page.locator("#aircraft-list .group-head").first().click(); // opens UAL so its rows are tabbable
+  await page.getByRole("link", { name: "Skip to aircraft list" }).focus();
+  const seen: string[] = [await label(page)];
+  for (let i = 0; i < 40; i++) { await page.keyboard.press("Tab"); const l = await label(page); seen.push(l); if (l === "question") break; }
+  expect(seen.some(l => l.startsWith("MARKER:"))).toBe(false);
+  const at = (needle: RegExp) => { const i = seen.findIndex(l => needle.test(l)); expect(i, `${needle} in ${seen.join(" > ")}`).toBeGreaterThanOrEqual(0); return i; };
+  const order = [/Skip to aircraft list/, /Live Map/, /Observability/, /How It's Built/, /Dark mode/, /Source on GitHub/, /^INPUT$/, /United Airlines/, /^UAL1, /, /^UAL2, /, /American Airlines/, /Explore map/, /^question$/].map(at);
+  expect(order).toEqual([...order].sort((a, b) => a - b));
+  expect(seen[0]).toBe("Skip to aircraft list");
+});
+
+test("the skip link moves focus to the aircraft list", async ({ page }) => {
+  await mocks(page);
+  await page.goto("/");
+  await expect(page.locator("#aircraft-list")).toBeVisible();
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("link", { name: "Skip to aircraft list" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#aircraft-list")).toBeFocused();
+});
+
+for (const path of ["/observability", "/how-its-built"]) test(`the skip link on ${path} reaches a focusable main`, async ({ page }) => {
+  await mocks(page);
+  await page.goto(path);
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("link", { name: "Skip to content" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.locator("main#content")).toBeFocused();
+  await expect(page.locator("main#content")).toHaveCSS("outline-style", "none");
+});
+
+test("Explore select keeps focus on the picker; Escape leaves Explore and focuses Explore map", async ({ page }) => {
+  await mocks(page);
+  await page.goto("/");
+  await page.getByRole("button", { name: "Explore map" }).click();
+  const picker = page.getByLabel("Select aircraft");
+  await expect(picker).toBeVisible();
+  await picker.focus();
+  await picker.selectOption({ index: 1 });
+  await expect(page.locator(".card")).toBeVisible();
+  await expect(picker).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("button", { name: "Explore map" })).toBeFocused();
+});

@@ -79,3 +79,11 @@ test('production ask route fails closed without a configured workspace origin', 
     set('NODE_ENV', old.mode); set('RTDP_WORKSPACE_ORIGIN', old.origin);
   }
 });
+
+test("trails are drawn only for the selected aircraft", () => {
+  const f = frame([row({ icao24: "a" }), row({ icao24: "a", time_position: 110, longitude: 2, last_contact: 110 }), row({ icao24: "b" }), row({ icao24: "b", time_position: 110, longitude: 2, last_contact: 110 })]);
+  expect(deriveAircraft(f, 200000, null).aircraft.every(x => x.segments.length === 0)).toBe(true);
+  const sel = deriveAircraft(f, 200000, "b").aircraft;
+  expect(sel.find(x => x.observation.icao24 === "b")!.segments.length).toBe(1);
+  expect(sel.find(x => x.observation.icao24 === "a")!.segments.length).toBe(0);
+});

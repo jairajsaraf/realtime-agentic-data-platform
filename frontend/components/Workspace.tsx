@@ -53,7 +53,9 @@ export default function Workspace() {
     // A new frame without the selected aircraft closes its card; focus falls back to the list when it was in the card.
     useEffect(() => { if (selection && frame && !aircraft) { if (focusInCard.current) document.getElementById("aircraft-list")?.focus(); focusInCard.current = false; setSelection(null); } }, [selection, frame, aircraft]);
     useEffect(() => { if (selection || focusAfterClose.current === undefined) return; const id = focusAfterClose.current; focusAfterClose.current = undefined; const el = id ? document.querySelector<HTMLElement>(`#aircraft-list [data-icao24="${id}"]`) : null; (el ?? document.getElementById("aircraft-list"))?.focus(); }, [selection]);
-    useEffect(() => { if (selection?.from !== "list" || !aircraft) return; setAnnounce(`Showing details for ${name(aircraft.observation)}`); if (window.matchMedia("(max-width:1099px)").matches) document.querySelector(".card")?.scrollIntoView({ block: "nearest" }); }, [selection, aircraft]);
+    // Keyed on the selection only: a poll or clock tick must not announce again or scroll the page back to the card.
+    const latest = useRef(aircraft); latest.current = aircraft;
+    useEffect(() => { if (selection?.from !== "list" || !latest.current) return; setAnnounce(`Showing details for ${name(latest.current.observation)}`); if (window.matchMedia("(max-width:1099px)").matches) document.querySelector(".card")?.scrollIntoView({ block: "nearest" }); }, [selection]);
     useEffect(() => { if (exploring)
         mapTitle.current?.focus(); function escape(e: KeyboardEvent) { if (e.key !== "Escape") return; if (exploring) {
         setExploring(false);

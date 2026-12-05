@@ -34,6 +34,7 @@ test("storage blocked still renders and toggles", async ({ page }) => {
     Object.defineProperty(window, "localStorage", { get() { throw new Error("blocked"); } });
   });
   await page.goto("/");
+  expect(await page.evaluate(() => { try { void localStorage; return "readable"; } catch { return "throws"; } })).toBe("throws");
   await expect(page.locator("html")).toHaveAttribute("data-mode", "light");
   await page.getByRole("button", { name: "Dark mode" }).click();
   await expect(page.locator("html")).toHaveAttribute("data-mode", "dark");
@@ -43,4 +44,13 @@ test("storage blocked still renders and toggles", async ({ page }) => {
 test("fonts", async ({ page }) => {
   await page.goto("/");
   expect(await page.evaluate(() => getComputedStyle(document.body).fontFamily)).toContain("Red Hat Text");
+});
+
+test.describe("without scripts", () => {
+  test.use({ javaScriptEnabled: false, colorScheme: "dark" });
+  test("the OS dark preference still applies", async ({ page }) => {
+    await page.goto("/");
+    expect(await page.evaluate(() => getComputedStyle(document.documentElement).colorScheme)).toBe("dark");
+    expect(await page.evaluate(() => document.documentElement.hasAttribute("data-mode"))).toBe(false);
+  });
 });

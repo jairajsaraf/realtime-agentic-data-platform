@@ -60,6 +60,8 @@ button:focus-visible,a:focus-visible,textarea:focus-visible,select:focus-visible
 .fl-name { font-weight:500 }
 .notice { font-size:13px; padding:8px 10px; border-radius:4px; background:var(--notice-bg); color:var(--notice-ink) }
 
+/* While exploring, the heading box and its select sit top-left, so the card moves to the right edge. */
+.exploring .card { justify-self:end }
 /* Medium: narrower side columns keep the map above 480 px at 1100. */
 @media (max-width:1180px) {
   .console { grid-template-columns:260px minmax(0,1fr) 340px }
@@ -70,7 +72,7 @@ button:focus-visible,a:focus-visible,textarea:focus-visible,select:focus-visible
   .console,.console.exploring { display:flex; flex-direction:column; height:auto; min-height:0 }
   .chart { order:0; height:320px; flex:none }
   .exploring .chart { height:62dvh }
-  .card { order:1; width:auto; max-width:none; max-height:none; margin:12px }
+  .card,.exploring .card { order:1; justify-self:stretch; width:auto; max-width:none; max-height:none; margin:12px }
   .fleet { order:2 }
   .dock { order:3 }
   .fleet,.dock { border:0; border-top:1px solid var(--rule); overflow:visible }

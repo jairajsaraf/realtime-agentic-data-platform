@@ -10,4 +10,4 @@ const mono = Red_Hat_Mono({ subsets: ["latin"], weight: ["400", "500"], variable
 export const metadata: Metadata = { title: { default: "RTDP Aviation Workspace", template: "%s · RTDP Aviation Workspace" }, description: "Flight-data agent with inspectable API evidence; any action needs your approval." };
 export default function Layout({ children }: {
     children: React.ReactNode;
-}) { return <html lang="en" data-mode="light" suppressHydrationWarning className={`${display.variable} ${text.variable} ${mono.variable}`}><head><script dangerouslySetInnerHTML={{ __html: themeScript }}/></head><body><SiteHeader/>{children}</body></html>; }
+}) { return <html lang="en" suppressHydrationWarning className={`${display.variable} ${text.variable} ${mono.variable}`}><head><script dangerouslySetInnerHTML={{ __html: themeScript }}/></head><body><SiteHeader/>{children}</body></html>; }

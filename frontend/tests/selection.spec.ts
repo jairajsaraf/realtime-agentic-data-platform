@@ -77,3 +77,25 @@ test("three columns at 1100, stacked at 1099", async ({ page }) => {
   expect(b.list.y).toBeGreaterThan(b.map.y + b.map.height - 1);
   expect(b.agent.y).toBeGreaterThan(b.list.y + b.list.height - 1);
 });
+
+test("a poll does not pull the page back to the card at 390 px", async ({ page }) => {
+  await mocks(page);
+  await page.clock.install();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/");
+  await page.locator('[data-icao24="f00003"]').click();
+  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+  const before = await page.evaluate(() => window.scrollY);
+  await page.clock.fastForward(16000);
+  await page.waitForTimeout(300);
+  expect(await page.evaluate(() => window.scrollY)).toBe(before);
+});
+
+test("the card does not cover the Explore select", async ({ page }) => {
+  await mocks(page);
+  await page.goto("/");
+  await page.getByRole("button", { name: "Explore map" }).click();
+  await page.getByLabel("Select aircraft").selectOption("f00003");
+  await expect(page.locator(".card")).toBeVisible();
+  await page.getByLabel("Select aircraft").click({ trial: true });
+});

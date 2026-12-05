@@ -9,6 +9,17 @@ export interface Observation {
   event_time: string;
   ingest_time: string;
   source_name: string;
+  // Added by newer backends; older ones omit them.
+  origin_country?: string | null;
+  baro_altitude?: number | null;
+  geo_altitude?: number | null;
+  on_ground?: boolean | null;
+  velocity?: number | null;
+  vertical_rate?: number | null;
+  squawk?: string | null;
+  spi?: boolean | null;
+  position_source?: number | null;
+  category?: number | null;
 }
 
 export interface MapFrame {
@@ -105,7 +116,8 @@ export function deriveAircraft(frame: MapFrame, now = Date.now(), selected: stri
 
   aircraft.sort((a, b) => order(b.observation, a.observation)
     || a.observation.icao24.localeCompare(b.observation.icao24));
-  const chosen = aircraft.slice(0, 200).find(a => a.observation.icao24 === selected) ?? aircraft[0];
+  // A trail is drawn only for an explicit selection.
+  const chosen = selected ? aircraft.slice(0, 200).find(a => a.observation.icao24 === selected) : undefined;
   if (chosen) chosen.segments = trail(groups.get(chosen.observation.icao24)!);
   return {
     aircraft: aircraft.slice(0, 200),

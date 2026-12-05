@@ -1,0 +1,41 @@
+/* Furrow tokens. Light is the default; data-mode (set before paint by lib/theme-script.ts) selects dark. */
+:root {
+  --paper:oklch(96% .011 85); --paper-2:oklch(99.5% .005 85); --paper-3:oklch(92% .016 85);
+  --ink:oklch(18% .006 60); --ink-2:oklch(28% .008 60); --muted:oklch(44% .012 60); --rule:oklch(88% .013 85);
+  --accent:oklch(70% .19 40); --accent-ink:oklch(18% .006 60); --accent-deep:oklch(48% .15 40); --focus:oklch(60% .19 40);
+  --green:oklch(48% .11 150); --contour:oklch(62% .07 58);
+  --notice-bg:oklch(93% .045 85); --notice-ink:oklch(36% .07 70); --error-bg:oklch(93% .04 28); --error-ink:oklch(38% .13 28);
+  /* The tool log stays a dark terminal in both modes. */
+  --term:oklch(21% .02 220); --term-ink:oklch(90% .01 190); --term-dim:oklch(72% .015 200); --term-key:oklch(76% .1 70);
+  /* Aliases still used by lane CSS. */
+  --ground:var(--paper); --panel:var(--paper-2); --dim:var(--muted); --teal:var(--ink-2); --amber:var(--accent-deep);
+  --lede:29px; /* home summary line: 16px text, 6px padding twice, 1px border */
+  --bar:57px; /* sticky top bar: 56px plus its 1px border */
+  --signal:var(--accent-deep); --hover:var(--paper-3);
+  color-scheme:light;
+}
+[data-mode="dark"] {
+  --paper:oklch(16% .012 85); --paper-2:oklch(19% .012 85); --paper-3:oklch(13% .012 85);
+  --ink:oklch(94% .008 60); --ink-2:oklch(84% .008 60); --muted:oklch(72% .012 60); --rule:oklch(32% .013 85);
+  --accent:oklch(77% .16 40); --accent-ink:oklch(18% .006 60); --accent-deep:oklch(77% .16 40); --focus:oklch(72% .16 40);
+  --green:oklch(68% .09 150); --contour:oklch(42% .045 58);
+  --notice-bg:oklch(27% .04 75); --notice-ink:oklch(85% .08 80); --error-bg:oklch(27% .06 28); --error-ink:oklch(85% .08 28);
+  color-scheme:dark;
+}
+/* No-script fallback: follow the OS until the pre-paint script has set data-mode. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-mode]) {
+    --paper:oklch(16% .012 85); --paper-2:oklch(19% .012 85); --paper-3:oklch(13% .012 85);
+    --ink:oklch(94% .008 60); --ink-2:oklch(84% .008 60); --muted:oklch(72% .012 60); --rule:oklch(32% .013 85);
+    --accent:oklch(77% .16 40); --accent-deep:oklch(77% .16 40); --focus:oklch(72% .16 40);
+    --green:oklch(68% .09 150); --contour:oklch(42% .045 58);
+    --notice-bg:oklch(27% .04 75); --notice-ink:oklch(85% .08 80); --error-bg:oklch(27% .06 28); --error-ink:oklch(85% .08 28);
+    color-scheme:dark;
+  }
+}
+@custom-variant dark (&:where([data-mode=dark], [data-mode=dark] *));
+@theme inline {
+  --color-paper:var(--paper); --color-paper-2:var(--paper-2); --color-ink:var(--ink); --color-muted:var(--muted);
+  --color-rule:var(--rule); --color-accent:var(--accent);
+  --font-sans:var(--font-ui); --font-mono:var(--font-data);
+}

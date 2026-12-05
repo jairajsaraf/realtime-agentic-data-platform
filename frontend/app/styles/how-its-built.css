@@ -1,0 +1,12 @@
+/* /how-its-built: white sheet with a ruled list */
+.how { padding:24px 16px 48px; outline:none }
+.how-sheet { max-width:760px; margin:0 auto; padding:28px 32px; background:var(--panel); border:1px solid var(--rule); border-radius:8px }
+.how h1 { font:600 28px var(--font-display),sans-serif; margin-bottom:20px }
+.how h2 { font:600 20px var(--font-display),sans-serif; margin:28px 0 6px }
+.how-intro { color:var(--dim); margin-bottom:10px }
+.how-list { list-style:none; border-top:1px solid var(--rule) }
+.how-list li { display:grid; gap:2px; padding:12px 0; border-bottom:1px solid var(--rule) }
+.build span, .how-list p { color:var(--dim) }
+.how-links { display:flex; flex-wrap:wrap; gap:8px 20px; margin-top:28px }
+.how-links a { color:var(--accent-deep); text-decoration:underline }
+@media (max-width:860px) { .how-sheet { padding:20px 16px } }

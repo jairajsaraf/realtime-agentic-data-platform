@@ -82,7 +82,7 @@ export default function AgentPanel({ exploring, onApproved }: {
    {running && live.length > 0 && <div className="term" role="group" aria-label="Live tool log" aria-live="polite"><div className="term-bar">live tool log</div><div className="term-body">{live.map((l, i) => <div key={i} className="term-entry"><div className="term-line"><span className="term-prompt" aria-hidden="true">$</span> <strong>{l.kind}</strong></div><pre>{JSON.stringify(l.data, null, 2)}</pre></div>)}</div></div>}
    {running && draft.text && <section className="answer" aria-live="polite"><h3 className="speaker">Drafting…</h3><p className="meta">Draft only, not yet the answer.</p><p className="answer-copy">{draft.text}</p></section>}
    {answer && <section className="answer" aria-live="polite">
-    <h3 className="speaker">{answer.complete ? "Agent answer" : "Incomplete answer"}</h3>
+    <h3 className="speaker">{answer.complete ? "Agent Answer" : "Incomplete Answer"}</h3>
     <p className="answer-copy">{answer.answer}</p>
     {answer.error && <p className="error">{answer.error}</p>}
     <div className="sources"><span className="sources-label">Sources</span>{answer.provenance.length ? <ul>{answer.provenance.map((p, i) => { const m = /^([A-Z]+)\s+(.*)$/.exec(p.endpoint); return <li key={i} className="chip">{m ? <><b>{m[1]}</b><code>{m[2]}</code></> : <code>{p.endpoint}</code>}{p.snapshot_id && <span className="snap">snapshot <code>{p.snapshot_id}</code></span>}</li>; })}</ul> : <span className="none">No tool provenance returned.</span>}</div>
@@ -91,7 +91,7 @@ export default function AgentPanel({ exploring, onApproved }: {
     <details className="evidence" onToggle={e => { if (e.currentTarget.open) e.currentTarget.scrollIntoView({ block: "nearest" }); }}><summary>Inspect executed tools and evidence</summary><div className="term" role="group" aria-label="Tool log"><div className="term-bar">tool log: {answer.tool_events.length} {answer.tool_events.length === 1 ? "event" : "events"}</div><div className="term-body">{answer.tool_events.map((event, i) => <div key={i} className="term-entry"><div className="term-line"><span className="term-prompt" aria-hidden="true">$</span> <strong>{event.event}</strong></div><pre>{JSON.stringify(event.data, null, 2)}</pre></div>)}</div></div><p className="fine-print">Data-quality diagnosis is limited to the sampled window and row cap.</p></details>
    </section>}
    {proposal && !running && <section className="answer" aria-labelledby="proposal-title">
-    <h3 className="speaker" id="proposal-title">Proposed action</h3>
+    <h3 className="speaker" id="proposal-title">Proposed Action</h3>
     <p className="answer-copy">{proposal.description}</p>
     <p className="fine-print">It runs only if you approve. Rejecting runs nothing.</p>
     <div className="composer-footer"><button type="button" className="button primary" disabled={deciding} onClick={() => void decide("approve")}>Approve</button><button type="button" className="button" disabled={deciding} onClick={() => void decide("reject")}>Reject</button></div>

@@ -27,7 +27,7 @@ export default function MapPanel({ frame, aircraft, selected, exploring, onSelec
     {frame && <span className="strip-snap">Snapshot <span className="data">{frame.snapshot_id ?? "unavailable"}</span></span>}
     <span className="strip-hint">Tap an aircraft, or pick it from the list.</span>
    </div>
-   <div className="map-heading" hidden={!exploring}><h2 ref={mapTitleRef} tabIndex={-1}>Explore observations</h2><p>Drag to pan. Select a marker or choose an aircraft.</p>
+   <div className="map-heading" hidden={!exploring}><h2 ref={mapTitleRef} tabIndex={-1}>Explore Observations</h2><p>Drag to pan. Select a marker or choose an aircraft.</p>
     <label className="aircraft-select">Select aircraft<select value={selected ?? ""} onChange={e => e.target.value && onSelect(e.target.value, "select")}><option value="">Choose an aircraft</option>{aircraft.map(a => <option value={a.observation.icao24} key={a.observation.icao24}>{name(a.observation)}</option>)}</select></label></div>
    {tileError && <p className="notice">Map tiles are unavailable. The chart grid, aircraft and agent remain usable.</p>}
    <div className="map-legend" aria-hidden="true"><span className="legend-dot"/>{frame?.mode === "opensky" ? "Observed position" : "Synthetic position"}<span className="legend-line"/>Selected trail</div>

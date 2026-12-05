@@ -15,7 +15,7 @@ const spans = ["md:col-span-2", "", "", "", ""];
 export default function PlatformGrid() {
   return (
     <section aria-labelledby="platform-heading" style={{ padding: "48px 36px", background: "var(--ground)", borderTop: "1px solid var(--rule)" }}>
-      <h2 id="platform-heading" style={{ font: "600 24px/1.2 var(--font-ui),\"Segoe UI\",Arial,sans-serif", margin: "0 auto 24px", maxWidth: "80rem" }}>What the platform is built from</h2>
+      <h2 id="platform-heading" style={{ font: "600 24px/1.2 var(--font-ui),\"Segoe UI\",Arial,sans-serif", margin: "0 auto 24px", maxWidth: "80rem" }}>What the Platform Is Built From</h2>
       <BentoGrid className="md:auto-rows-auto">
         {platformFacts.map((x, i) => (
           <BentoGridItem key={x.title} className={`${card} ${spans[i]}`} icon={icon(icons[i])} title={text(x.title)} description={text(x.text, "text-[color:var(--dim)]")} />

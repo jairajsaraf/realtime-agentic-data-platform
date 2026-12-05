@@ -100,7 +100,7 @@ export default function FlightMap({ aircraft, selected, exploring, onSelect, onF
                     L.polyline(segment, { className: "trail", dashArray: "6 6", weight: 3, interactive: false }).addTo(t);
         }
         for (const [id, { marker }] of markers.current)
-            if (!seen.has(id)) { marker.remove(); markers.current.delete(id); }
+            if (!seen.has(id)) { g.removeLayer(marker); markers.current.delete(id); }
         if (!fitted.current && aircraft.length) {
             // The selected trail is part of the first fit, so it starts inside the frame.
             m.fitBounds(L.latLngBounds(aircraft.flatMap(a => [[a.observation.latitude!, a.observation.longitude!] as [number, number], ...a.segments.flat()])), { padding: [40, 40], maxZoom: 7, animate: false });

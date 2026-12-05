@@ -19,6 +19,7 @@ test("full fields", async ({ page }) => {
   for (const t of ["32,808 ft", "486 kt", "Level", "1000", "ADS-B", "Airline (inferred from callsign prefix)", "Belgium"]) await expect(card).toContainText(t);
   await expect(card.locator("dd", { hasText: /^Large/ })).toHaveCount(1);
   await expect(card).not.toContainText("Special purpose indicator");
+  await expect(card.locator(".card-foot")).toContainText("Source Synthetic data.");
 });
 
 test("old backend without the new fields", async ({ page }) => {

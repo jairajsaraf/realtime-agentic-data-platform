@@ -33,5 +33,5 @@
 .legend-dot { width:9px; height:9px; border-radius:50%; background:var(--ink-2); box-shadow:0 0 0 2px var(--paper-2) }
 .legend-line { width:20px; height:0; border-top:3px dashed var(--accent-deep); margin-left:8px }
 .strip-hint { color:var(--muted) }
-/* The zoom control (30 px wide, 10 px from the edge) sits over the right end of the strip. */
+/* The zoom control (34 px wide, measured at 1100 and 1440; 16 px clear of the strip) sits over the right end of the strip. */
 @media (min-width:1100px) { .console:not(.exploring) .chart-strip { margin-right:48px } }

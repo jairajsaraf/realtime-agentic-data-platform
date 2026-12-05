@@ -68,7 +68,7 @@ test("reduced motion: the marker glyph does not fade in", async ({ page }) => {
   await page.goto("/");
   // The fade-in lives on a child glyph and lasts 300 ms, so read it in the frame the marker appears.
   const seen = await page.waitForFunction(() => { const m = document.querySelector(".aircraft-marker"); return m ? { n: m.getAnimations({ subtree: true }).length } : null; });
-  expect((await seen.jsonValue()).n).toBe(0);
+  expect((await seen.jsonValue())!.n).toBe(0);
 });
 
 test("reduced motion: the group chevron does not transition", async ({ page }) => {

@@ -112,6 +112,13 @@ export default function FlightMap({ aircraft, selected, exploring, onSelect, onF
         const o = aircraft.find(a => a.observation.icao24 === selected)?.observation;
         if (exploring && o)
             map.current?.panTo([o.latitude!, o.longitude!], { animate: false });
+        // At desktop widths the card sits over one side of the chart: bring the marker out from under it. Leaflet's panInside pans the minimum amount, and only on selection.
+        const m = map.current, card = document.querySelector(".card");
+        if (!o || !m || !card || !window.matchMedia("(min-width:1100px)").matches) return;
+        const c = m.getContainer().getBoundingClientRect(), k = card.getBoundingClientRect(), gap = 32;
+        const motion = !window.matchMedia("(prefers-reduced-motion:reduce)").matches;
+        const left = k.left + k.width / 2 < c.left + c.width / 2;
+        m.panInside([o.latitude!, o.longitude!], left ? { paddingTopLeft: [k.right - c.left + gap, 0], animate: motion } : { paddingBottomRight: [c.right - k.left + gap, 0], animate: motion });
     }, [selected]);
     return <div ref={root} className="flight-map" aria-label="Aircraft observation map" role="region"/>;
 }

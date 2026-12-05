@@ -112,13 +112,21 @@ export default function FlightMap({ aircraft, selected, exploring, onSelect, onF
         const o = aircraft.find(a => a.observation.icao24 === selected)?.observation;
         if (exploring && o)
             map.current?.panTo([o.latitude!, o.longitude!], { animate: false });
-        // At desktop widths the card sits over one side of the chart: bring the marker out from under it. Leaflet's panInside pans the minimum amount, and only on selection.
+    }, [selected]);
+    // At desktop widths the card sits over one side of the chart: bring the selected trail (or, if it is too wide to clear the card, the marker) out from under it. Leaflet's panInside pans the minimum amount, and only on selection, on toggling Explore and on crossing the breakpoint.
+    useEffect(() => {
+        const sel = aircraft.find(a => a.observation.icao24 === selected), o = sel?.observation;
         const m = map.current, card = document.querySelector(".card");
-        if (!o || !m || !card || !window.matchMedia("(min-width:1100px)").matches) return;
+        if (!o || !m || !card || !wide) return;
+        m.invalidateSize({ animate: false });
         const c = m.getContainer().getBoundingClientRect(), k = card.getBoundingClientRect(), gap = 32;
         const motion = !window.matchMedia("(prefers-reduced-motion:reduce)").matches;
         const left = k.left + k.width / 2 < c.left + c.width / 2;
-        m.panInside([o.latitude!, o.longitude!], left ? { paddingTopLeft: [k.right - c.left + gap, 0], animate: motion } : { paddingBottomRight: [c.right - k.left + gap, 0], animate: motion });
-    }, [selected]);
+        const pts: [number, number][] = [[o.latitude!, o.longitude!], ...sel!.segments.flat() as [number, number][]];
+        const xs = pts.map(p => m.latLngToContainerPoint(p).x), edge = (left ? Math.min : Math.max)(...xs);
+        const room = left ? c.right - k.right - gap : k.left - c.left - gap;
+        const target = Math.max(...xs) - Math.min(...xs) < room ? pts[xs.indexOf(edge)] : pts[0];
+        m.panInside(target, left ? { paddingTopLeft: [k.right - c.left + gap, 0], animate: motion } : { paddingBottomRight: [c.right - k.left + gap, 0], animate: motion });
+    }, [selected, exploring, wide]);
     return <div ref={root} className="flight-map" aria-label="Aircraft observation map" role="region"/>;
 }

@@ -95,7 +95,7 @@ test("a sub-metre altitude never shows negative zero in the tooltip", async ({ p
 test("ingest delay is shown in human units with exact seconds in the tooltip", async ({ page }) => {
   await mocks(page, [{ ...full, ingest_time: "2026-10-29T13:19:05Z" }]);
   await open(page);
-  const delay = page.locator(".card dd span[title]", { hasText: "h" });
+  const delay = page.locator(".card dt", { hasText: "Ingest delay" }).locator("xpath=following-sibling::dd[1]").locator("span[title]");
   await expect(delay).toHaveText("1 h 4 min");
   await expect(delay).toHaveAttribute("title", "3,845 s");
 });

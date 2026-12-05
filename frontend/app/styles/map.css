@@ -16,7 +16,7 @@
 .chart-strip { margin-bottom:auto; display:flex; flex-wrap:wrap; gap:6px 16px; align-items:baseline;
   padding:6px 12px; background:color-mix(in srgb,var(--panel) 92%,transparent); border:1px solid var(--rule); border-radius:6px; font-size:13px }
 .strip-mode { font-weight:600 }
-.strip-snap { color:var(--dim); overflow-wrap:anywhere }
+.strip-snap { color:var(--muted); overflow-wrap:anywhere }
 .exploring .chart-strip { margin-bottom:0 }
 .map-heading { position:absolute; z-index:800; top:12px; left:12px; padding:10px 14px; background:var(--panel); border:1px solid var(--rule); border-radius:6px; max-width:calc(100% - 24px) }
 .map-heading h2 { font-size:18px; font-weight:600 }

@@ -1,7 +1,16 @@
-.detail-id { display:flex; align-items:baseline; gap:10px; margin-bottom:10px }
-.detail-id h2 { font-size:22px; font-weight:600; color:var(--amber); line-height:1.1 }
-.detail-id .data { color:var(--dim) }
-.card dl { display:grid; grid-template-columns:1fr 1fr; gap:8px 12px }
-.card dl .wide { grid-column:1/-1 }
-.card dt { font-size:12px; color:var(--dim) }
+/* Aircraft card: a paper sheet with an ink head. Placement below the map strip comes from --card-top / --card-bottom, set by MapPanel from the measured strip, notice and legend. */
+.card { background:var(--paper-2); border:1px solid var(--ink); border-radius:14px; padding:0; overflow:hidden }
+.card-head { display:flex; align-items:baseline; gap:10px; padding:10px 14px; background:var(--ink); color:var(--paper) }
+.card-head h2 { font-size:20px; font-weight:600; line-height:1.15; color:var(--paper) }
+.card-head .data { color:var(--paper); opacity:.8; font-size:12px; margin-right:auto }
+.card-head .button { min-height:30px; padding:2px 12px; background:transparent; color:var(--paper); border-color:color-mix(in srgb,var(--paper) 45%,transparent) }
+.card-head .button:hover:not(:disabled) { background:color-mix(in srgb,var(--paper) 16%,transparent) }
+.card dl { display:grid; grid-template-columns:1fr; gap:8px; padding:12px 14px }
+.card dt { font-size:12px; color:var(--muted) }
 .card dd { font-size:14px; overflow-wrap:anywhere }
+.card dd .line { display:block }
+.card dd.caption { font-size:12px; color:var(--muted) }
+.card-foot { padding:8px 14px 10px; border-top:1px solid var(--rule); font-size:12px; color:var(--muted); overflow-wrap:anywhere }
+@media (min-width:1100px) {
+  .console .card { margin:var(--card-top,12px) 12px var(--card-bottom,12px); max-height:calc(100% - var(--card-top,12px) - var(--card-bottom,12px)) }
+}

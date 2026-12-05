@@ -1,0 +1,69 @@
+import { test, expect, type Page } from "@playwright/test";
+
+const old = { icao24: "f00003", callsign: "DEMO03", latitude: 50.8, longitude: 3.6, true_track: 60, time_position: 1793276100, last_contact: 1793276100, event_time: "2026-10-29T12:15:00Z", ingest_time: "2026-10-29T12:15:03Z", source_name: "opensky_synthetic" };
+const full = { ...old, origin_country: "Belgium", baro_altitude: 10000, geo_altitude: 10100, on_ground: false, velocity: 250, vertical_rate: 0, squawk: "1000", spi: false, position_source: 0, category: 4 };
+const frame = (observations: unknown[]) => ({ snapshot_id: "6939771386946905263", mode: "synthetic", partial: false, window: { start: "2026-10-29T12:00:00Z", end: "2026-10-29T12:15:00Z" }, observations });
+
+async function mocks(page: Page, observations: unknown[]) {
+  await page.route("https://tile.openstreetmap.org/**", route => route.abort());
+  await page.route("https://tiles.stadiamaps.com/**", route => route.abort());
+  await page.route("**/api/status", route => route.fulfill({ json: { status: "ready", mode: "synthetic", model_configured: true, busy: false } }));
+  await page.route("**/api/map", route => route.fulfill({ json: frame(observations) }));
+}
+const open = async (page: Page, id = "f00003") => { await page.goto("/"); await page.locator(`#aircraft-list [data-icao24="${id}"]`).click(); await expect(page.locator(".card")).toBeVisible(); };
+
+test("full fields", async ({ page }) => {
+  await mocks(page, [full]);
+  await open(page);
+  const card = page.locator(".card");
+  for (const t of ["32,808 ft", "486 kt", "Level", "1000", "ADS-B", "Airline (inferred from callsign prefix)", "Belgium"]) await expect(card).toContainText(t);
+  await expect(card.locator("dd", { hasText: /^Large/ })).toHaveCount(1);
+  await expect(card).not.toContainText("Special position indicator");
+});
+
+test("old backend without the new fields", async ({ page }) => {
+  await mocks(page, [old]);
+  await open(page);
+  const card = page.locator(".card");
+  for (const label of ["Registration country", "Altitude", "Airborne or on ground", "Ground speed", "Vertical rate", "Squawk", "Position source", "Emitter category"])
+    await expect(card.locator("div", { has: page.getByText(label, { exact: true }) }).last()).toContainText("Not reported");
+  await expect(card).not.toContainText("Special position indicator");
+  const body = await card.innerText();
+  expect(body).not.toMatch(/undefined|NaN/);
+});
+
+test("airline row follows the callsign prefix", async ({ page }) => {
+  await mocks(page, [{ ...old, callsign: "UAL123" }, { ...old, icao24: "f00004", callsign: "DEMO04" }]);
+  await open(page);
+  await expect(page.locator(".card dd", { hasText: /· UAL$|ICAO Prefix UAL/ })).toHaveCount(1);
+  await page.locator('#aircraft-list [data-icao24="f00004"]').click();
+  await expect(page.locator(".card")).toContainText("Not inferred: the callsign does not follow the airline pattern");
+});
+
+test("the special position indicator appears only when set", async ({ page }) => {
+  await mocks(page, [{ ...full, spi: true }]);
+  await open(page);
+  await expect(page.locator(".card")).toContainText("Special position indicator");
+});
+
+for (const exploring of [false, true]) {
+  test(`card and strip never overlap at 1100x900 (exploring: ${exploring})`, async ({ page }) => {
+    await page.setViewportSize({ width: 1100, height: 900 });
+    await mocks(page, [full]);
+    await open(page);
+    if (exploring) await page.getByRole("button", { name: "Explore map" }).click();
+    await expect(page.locator(".card")).toBeVisible();
+    const hits = async () => {
+      const card = (await page.locator(".card").boundingBox())!;
+      const others = [".chart-strip", ".map-legend", ".notice"];
+      for (const sel of others) {
+        const loc = page.locator(sel);
+        if (!(await loc.count())) continue;
+        const b = (await loc.first().boundingBox())!;
+        if (card.x < b.x + b.width && b.x < card.x + card.width && card.y < b.y + b.height && b.y < card.y + card.height) return sel;
+      }
+      return "none";
+    };
+    await expect.poll(hits).toBe("none");
+  });
+}

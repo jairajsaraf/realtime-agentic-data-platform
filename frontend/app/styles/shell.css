@@ -47,7 +47,7 @@ main[tabindex="-1"]:focus { outline:none }
 .fleet { grid-area:list; border-right:1px solid var(--rule); padding:14px 16px; gap:12px }
 .dock { grid-area:agent; border-left:1px solid var(--rule) }
 .dock-body { padding:14px 18px 24px; display:grid; gap:14px; align-content:start }
-.region-scroll { flex:1; min-height:0; overflow:auto }
+.region-scroll { flex:1; min-height:0; overflow:auto; position:relative }
 /* The strip, tile notice and legend stack over the map in flow: the strip stays on top in the console and joins the bottom stack while exploring. */
 .chart { grid-area:chart; position:relative; isolation:isolate; overflow:hidden; min-height:0; background:var(--ground); display:flex; flex-direction:column; justify-content:flex-end; align-items:flex-start; gap:6px; padding:12px }
 .card { grid-area:chart; align-self:start; justify-self:start; z-index:900; margin:100px 12px 12px; width:300px; max-height:calc(100% - 112px); display:flex; flex-direction:column; min-height:0;
@@ -74,7 +74,8 @@ main[tabindex="-1"]:focus { outline:none }
   .chart { order:0; height:320px; flex:none }
   .exploring .chart { height:62dvh }
   .card,.exploring .card { order:1; justify-self:stretch; width:auto; max-width:none; max-height:none; margin:12px }
-  .fleet { order:2 }
+  /* Reserve the loaded height so the agent dock below does not jump when the first frame arrives (mobile CLS). */
+  .fleet { order:2; min-height:480px }
   .dock { order:3 }
   .fleet,.dock { border:0; border-top:1px solid var(--rule); overflow:visible }
   .region-scroll { overflow:visible }

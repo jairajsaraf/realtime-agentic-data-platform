@@ -35,6 +35,6 @@ export default function AircraftList({ aircraft, selected, onSelect, emptyMessag
      </div>; })}
     </div></>}
    {children}
-   <p className="fine-print credit">Airline names from <a href={AIRLINE_SOURCE.url} target="_blank" rel="noreferrer">Wikidata</a> (CC0), retrieved {AIRLINE_SOURCE.retrieved}.</p>
+   {aircraft.length > 0 && <p className="fine-print credit">Airline names from <a href={AIRLINE_SOURCE.url} target="_blank" rel="noreferrer">Wikidata</a> (CC0), retrieved {AIRLINE_SOURCE.retrieved}.</p>}
   </section>;
 }

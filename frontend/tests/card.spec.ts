@@ -50,20 +50,27 @@ for (const exploring of [false, true]) {
   test(`card and strip never overlap at 1100x900 (exploring: ${exploring})`, async ({ page }) => {
     await page.setViewportSize({ width: 1100, height: 900 });
     await mocks(page, [full]);
+    // A long data version wraps the strip onto more lines; the card must follow it.
+    await page.route("**/api/map", route => route.fulfill({ json: { ...frame([full]), snapshot_id: "6939771386946905263".repeat(4) } }));
     await open(page);
     if (exploring) await page.getByRole("button", { name: "Explore map" }).click();
     await expect(page.locator(".card")).toBeVisible();
     const hits = async () => {
       const card = (await page.locator(".card").boundingBox())!;
-      const others = [".chart-strip", ".map-legend", ".notice"];
+      const others = [".chart-strip", ".map-legend", ".notice", ".map-heading"];
       for (const sel of others) {
         const loc = page.locator(sel);
         if (!(await loc.count())) continue;
+        if (!(await loc.first().isVisible())) continue;
         const b = (await loc.first().boundingBox())!;
         if (card.x < b.x + b.width && b.x < card.x + card.width && card.y < b.y + b.height && b.y < card.y + card.height) return sel;
       }
       return "none";
     };
     await expect.poll(hits).toBe("none");
+    const card = (await page.locator(".card").boundingBox())!;
+    const foot = (await page.locator(".card-foot").boundingBox())!;
+    expect(foot.y).toBeGreaterThanOrEqual(card.y);
+    expect(foot.y + foot.height).toBeLessThanOrEqual(card.y + card.height + 0.5);
   });
 }

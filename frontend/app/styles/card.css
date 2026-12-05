@@ -1,6 +1,6 @@
 /* Aircraft card: a paper sheet with an ink head. Placement below the map strip comes from --card-top / --card-bottom, set by MapPanel from the measured strip, notice and legend. */
-.card { background:var(--paper-2); border:1px solid var(--ink); border-radius:14px; padding:0; overflow:hidden }
-.card-head { display:flex; align-items:baseline; gap:10px; padding:10px 14px; background:var(--ink); color:var(--paper) }
+.card { background:var(--paper-2); border:1px solid var(--ink); border-radius:14px; padding:0 }
+.card-head { border-radius:13px 13px 0 0; display:flex; align-items:baseline; gap:10px; padding:10px 14px; background:var(--ink); color:var(--paper) }
 .card-head h2 { font-size:20px; font-weight:600; line-height:1.15; color:var(--paper) }
 .card-head .data { color:var(--paper); opacity:.8; font-size:12px; margin-right:auto }
 .card-head .button { min-height:30px; padding:2px 12px; background:transparent; color:var(--paper); border-color:color-mix(in srgb,var(--paper) 45%,transparent) }

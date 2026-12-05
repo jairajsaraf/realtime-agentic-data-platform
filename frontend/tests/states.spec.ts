@@ -80,8 +80,8 @@ test("reduced motion: the group chevron does not transition", async ({ page }) =
   const head = page.locator('#aircraft-list .group-head:not([aria-disabled="true"])').first();
   await expect(head).toBeVisible();
   const before = await head.getAttribute("aria-expanded");
-  // The transition lasts 150 ms, so click and read in one step.
-  const running = await head.evaluate(el => { (el as HTMLElement).click(); return el.querySelector(".chev")!.getAnimations().length; });
+  // The transition lasts 150 ms, so click and read two frames later.
+  const running = await head.evaluate(async el => { (el as HTMLElement).click(); await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))); return el.querySelector(".chev")!.getAnimations().length; });
   expect(await head.getAttribute("aria-expanded")).not.toBe(before);
   expect(running).toBe(0);
 });

@@ -17,4 +17,5 @@
 @media (max-width:1099px) {
   /* scrollIntoView must stop below the 56px sticky bar plus its 1px border. */
   .card { scroll-margin-top:68px }
+  .evidence { scroll-margin-top:68px }
 }

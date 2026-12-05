@@ -1,10 +1,12 @@
 import type { Metadata } from "next";
-import { IBM_Plex_Mono, IBM_Plex_Sans_Condensed } from "next/font/google";
+import { Red_Hat_Display, Red_Hat_Mono, Red_Hat_Text } from "next/font/google";
 import "leaflet/dist/leaflet.css";
 import "./globals.css";
-const sans = IBM_Plex_Sans_Condensed({ subsets: ["latin"], weight: ["400", "500", "600"], variable: "--font-ui" });
-const mono = IBM_Plex_Mono({ subsets: ["latin"], weight: ["400", "500"], variable: "--font-data" });
+import { themeScript } from "../lib/theme-script";
+const display = Red_Hat_Display({ subsets: ["latin"], weight: ["600"], variable: "--font-display" });
+const text = Red_Hat_Text({ subsets: ["latin"], weight: ["400", "500"], variable: "--font-ui" });
+const mono = Red_Hat_Mono({ subsets: ["latin"], weight: ["400", "500"], variable: "--font-data" });
 export const metadata: Metadata = { title: "RTDP / Aviation workspace", description: "Flight-data agent with inspectable API evidence; any action needs your approval." };
 export default function Layout({ children }: {
     children: React.ReactNode;
-}) { return <html lang="en" className={`${sans.variable} ${mono.variable}`}><body>{children}</body></html>; }
+}) { return <html lang="en" data-mode="light" suppressHydrationWarning className={`${display.variable} ${text.variable} ${mono.variable}`}><head><script dangerouslySetInnerHTML={{ __html: themeScript }}/></head><body>{children}</body></html>; }

@@ -1,5 +1,5 @@
 * { box-sizing:border-box }
-body { margin:0; background:var(--ground); color:var(--ink); font:15px/1.5 var(--font-ui),"Segoe UI",Arial,sans-serif }
+body { margin:0; background:var(--ground); color:var(--ink); font:15px/1.55 var(--font-ui),"Red Hat Text","Segoe UI",Arial,sans-serif }
 h1,h2,h3,h4,p,dl,dd,ol,ul { margin:0 }
 ol,ul { padding:0; list-style:none }
 button,textarea,select,input { font:inherit; color:inherit }
@@ -63,5 +63,5 @@ button:focus-visible,a:focus-visible,textarea:focus-visible,select:focus-visible
   .dock { order:1 }
   .fleet { order:3; overflow:visible }
   .feed { order:4; overflow:visible }
-  .mode-pill,.brand-name { display:none }
+  .mode-pill,.brand-name,.source-link { display:none }
 }

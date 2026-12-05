@@ -9,6 +9,7 @@ import AircraftList from "./AircraftList";
 import BuildSteps from "./BuildSteps";
 import LatestObservations from "./LatestObservations";
 import MapPanel from "./MapPanel";
+import ThemeToggle from "./ThemeToggle";
 export default function Workspace({ embedUrl, publicUrl }: {
     embedUrl: string | null;
     publicUrl: string | null;
@@ -58,6 +59,7 @@ export default function Workspace({ embedUrl, publicUrl }: {
  <header className="topbar">
   <h1 className="brand-h"><a className="brand" href="/"><span className="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18"><path d="M12 2.5 14.6 9 21.5 12.5v2L14 12.6V18l2.4 2v1.5L12 20.3l-4.4 1.2V20l2.4-2v-5.4L2.5 14.5v-2L9.4 9z" fill="currentColor"/></svg></span><span><strong>RTDP</strong><span className="brand-name"> / Aviation workspace</span></span></a></h1>
   <div className="topbar-actions">
+   <ThemeToggle/>
    <span className="mode-pill">{frame?.mode === "opensky" ? "OpenSky observations" : "Synthetic data"}</span>
    <button className="button" ref={exploreButton} onClick={toggleMap}>{exploring ? "Back to console" : "Explore map"}</button>
    <a className="source-link" href="https://github.com/jairajsaraf/realtime-agentic-data-platform" target="_blank" rel="noreferrer">Source on GitHub</a>

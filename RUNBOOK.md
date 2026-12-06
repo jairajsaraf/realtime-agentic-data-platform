@@ -259,7 +259,8 @@ coordinates/altitude, nulls, duplicate state keys) from the rows the API returns
 (e.g. adjust an ingest filter); the agent never applies anything. Diagnosis is a **bounded sample**
 (one queried window, capped by the API row limit, over the snapshots queried) and says so.
 
-The agent also has a read-only lexical `search_docs` tool over the shipped docs (section J).
+The agent also has a read-only `search_docs` tool. It uses hybrid retrieval when the `[rag]` extra
+and its keys are set (section N), and keyword search over the shipped docs otherwise (section J).
 
 **Counting and ranking:** for "how many aircraft" and "highest/fastest" questions the agent calls
 `summarize_flights`, which pages through `GET /flights` on one pinned snapshot and computes the row
@@ -415,11 +416,14 @@ GPU/inference provisioning, and **neither CI nor `/health` depends on it**.
 `.github/workflows/ci.yml` (least-privilege; top-level `contents: read`). The README lists every job.
 `docker-smoke` and `telemetry-otel` run on every push and PR with **no secrets**; `publish-image`
 pushes to GHCR via the built-in `GITHUB_TOKEN` on `main` only. Two gated deploys run on push to
-`main` with `environment: production`, each after `test`, `agent-extra`, `telemetry-otel`,
-`frontend`, `integration-localstack` and `docker-smoke`: `deploy-vps` (SSH to the Oracle VM,
+`main` with `environment: production`, each after `test`, `agent-extra`, `rag-extra`,
+`telemetry-otel`, `frontend`, `integration-localstack` and `docker-smoke`: `deploy-vps` (SSH to the Oracle VM,
 section M; the primary backend) and `deploy-space` (pushes `deploy/hf-space/` to a Hugging Face
 Space with plain git, section J; the fallback). The SSH deploy that targeted the retired E6 host
 was removed with the host; its scripts stay as a portable VM path (`deploy/README.md`).
+`rag-extra`, `rag-services` and `airflow-dag` test the docs retrieval code on every push and PR
+with no secrets. The separate `.github/workflows/rag-index.yml` is manual only and writes the live
+docs indexes (section N).
 
 ---
 
@@ -665,7 +669,9 @@ Conversations and pending proposals live in process memory only. A restart or de
 including a proposal awaiting a decision. This is by design.
 
 The demo backends (VM and Space) get the `search_docs` tool because the tracked docs ship inside the
-installed package.
+installed package. Both install the `[rag]` extra, so the tool uses hybrid retrieval once the
+`RTDP_DOCS_*` settings are set and an index is promoted (section N); until then it answers with
+keyword search over those docs.
 
 Not verified: whether Server-Sent Events from `/demo/ask/stream` stream unbuffered through proxies,
 CDNs and the Gradio mount (tests cover it in-process only), and whether the live model proposes
@@ -751,8 +757,8 @@ Remove-Item -Recurse -Force _warehouse, _demo, .localstack -ErrorAction Silently
   true-engine (e.g. Spark) concern, intentionally **not faked** here — a direct consequence of the
   Stage 1 pyiceberg/no-JVM trade-off.
 - **Stage D agent:** reads data through the read API only (no direct catalog/query/DuckDB
-  access); its one other read is `search_docs`, a keyword search over the tracked markdown
-  (ADR 0006). Read-only and human-in-the-loop (proposes remediations, never applies them). DQ
+  access); its one other read is `search_docs`, over the tracked markdown and, when configured,
+  Pinecone and Amazon OpenSearch indexes of the wider docs corpus (ADR 0006, ADR 0007). Read-only and human-in-the-loop (proposes remediations, never applies them). DQ
   diagnosis is re-derived from API responses — bounded by the queried window, the API row limit,
   and available snapshots (Pandera WARN/FAIL history is not persisted). Live model calls are opt-in and
   config-driven (`RTDP_AGENT_*`); unit tests use a scripted chat model. Recorded eval runs and what
@@ -765,11 +771,17 @@ Remove-Item -Recurse -Force _warehouse, _demo, .localstack -ErrorAction Silently
   `/health`. The single-host stack (Caddy TLS, Datadog boundary validated live in E6.3) ran on a
   host that is now retired; the current demo is the Vercel frontend plus the VM backend (section M,
   `deploy-vps`), with the Space (section J, `deploy-space`) as the fallback. Multi-host /
-  Kubernetes / real-AWS remains out of scope.
-- **Out of scope:** true streaming (Kafka/Flink), semantic/vector retrieval (embeddings, vector
-  store; lexical RAG exists via `search_docs`, section J), fine-tuning, autonomous
+  Kubernetes / real-AWS deployment of the stack remains out of scope; the one AWS resource is the
+  OpenSearch domain that `search_docs` reads (section N).
+- **Docs retrieval (section N):** built and tested with fakes and a local OpenSearch container,
+  not yet run against the live services; no retrieval numbers are recorded. The lexical fallback
+  covers only this project's docs. Pinecone Starter's rerank quota is shared by the demo and eval
+  runs. The AWS account behind the OpenSearch domain closes when its Free-plan credits or plan run
+  out.
+- **Out of scope:** true streaming (Kafka/Flink), fine-tuning, autonomous
   remediation (the Stage D agent proposes; a human applies; the demo's map refresh runs only after
-  a person approves), orchestration, **product/business-facing
+  a person approves), scheduled or production orchestration (the Airflow DAG runs locally and in CI
+  only), **product/business-facing
   analytics and operational dashboards** (beyond the Datadog observability dashboard validated in E6.3), real
   provisioned / multi-host (Kubernetes) deployment, production IAM.
 ```
@@ -1037,6 +1049,9 @@ or files, and adds no data write surface (`agent → API → query → catalog`)
   extra) and talks to any OpenAI-compatible endpoint. Endpoint, key, and model name come from
   `RTDP_AGENT_*` settings, so an open dev model and a frontier model are a config swap. No keys are
   committed. See `docs/adr/0003-langchain-create-agent.md`.
+- **Docs search.** `search_docs` is the one read outside the HTTP API: the tracked markdown and,
+  when configured, Pinecone and Amazon OpenSearch indexes of the docs corpus (section N). It
+  writes nothing.
 
 #### Run it
 
@@ -1362,7 +1377,9 @@ names as the Space (`deploy/hf-space/README.md`): `RTDP_DEMO_DATA_MODE=opensky`,
 `RTDP_OPENSKY_CLIENT_ID`, `RTDP_OPENSKY_CLIENT_SECRET`, `RTDP_DEMO_SERVICE_TOKEN` (same value as
 the frontend's), `RTDP_AGENT_BASE_URL`, `RTDP_AGENT_MODEL`, `RTDP_AGENT_API_KEY` (for Claude Haiku
 5.5 also `RTDP_AGENT_TEMPERATURE=1`; for `gpt-6-luna` see section G.2), optional `RTDP_AGENT_MAX_TURNS` (the demo
-clamps it to 1–10, default 4), optional `RTDP_OTEL_*`, plus `RTDP_STREAM_INTERVAL_SECONDS=60` and `RTDP_OPENSKY_STATES_URL` set to the
+clamps it to 1–10, default 4), optional `RTDP_OTEL_*`, optional docs search settings
+`RTDP_DOCS_PINECONE_API_KEY`, `RTDP_DOCS_OPENSEARCH_URL`, `RTDP_DOCS_OPENSEARCH_AUTH` and
+`RTDP_LANGSMITH_API_KEY` (section N), plus `RTDP_STREAM_INTERVAL_SECONDS=60` and `RTDP_OPENSKY_STATES_URL` set to the
 OpenSky `/states/all` URL with the bounding box `lamin=29&lamax=34&lomin=-98.5&lomax=-94.5`
 (Dallas–Fort Worth, Austin and Houston in Texas; 5 x 4 = 20 sq deg, inside the one-credit
 tier of up to 25 sq deg). `/etc/rtdp/caddy.env` holds `RTDP_PUBLIC_HOSTNAME=<hostname>`;
@@ -1395,3 +1412,216 @@ unless the account is upgraded
 (<https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier.htm>); decide before the trial
 ends. Always Free idle reclaim applies to Always Free instances, not to this paid shape
 (inferred). Data stays in a temporary warehouse and is lost on restart, as on the Space.
+
+---
+
+## N. Hybrid docs retrieval (Pinecone + Amazon OpenSearch)
+
+`search_docs` uses hybrid retrieval when the optional `[rag]` extra is installed, its keys are set
+and an index version has been promoted; otherwise it falls back to the keyword search over the
+tracked docs (section J). The design is [ADR 0007](docs/adr/0007-hybrid-rag-pinecone-opensearch.md).
+None of this has run against the live services yet: no index is built and no retrieval numbers are
+recorded. Every step below that creates an account, a key, a cloud resource or a secret, and every
+`rag-index` run, is an owner action. Use placeholders such as `<domain-endpoint>` and
+`<account-id>`; never paste real values into the repo.
+
+| Setting | Holds | Where it is set |
+| --- | --- | --- |
+| `RTDP_DOCS_PINECONE_API_KEY` | Pinecone API key (secret) | `production` secret; VM and Space |
+| `RTDP_DOCS_OPENSEARCH_URL` | `https://<domain-endpoint>`, no credentials in it | `production` variable; VM and Space |
+| `RTDP_DOCS_OPENSEARCH_AUTH` | `user:password` (secret) | `production` secret with `rtdp_build`; VM and Space with `rtdp_read` |
+| `RTDP_DOCS_INDEX_PREFIX` | Pinecone index name and OpenSearch index prefix, default `rtdp-docs` | leave unset |
+| `RTDP_DOCS_BUILD_DIR` | fetched corpus and embedding cache, default `./_rag_build` (build side only) | local runs; the workflow sets it |
+| `RTDP_LANGSMITH_API_KEY` | LangSmith API key (secret) | `production` secret (eval upload); optional on VM and Space (agent traces) |
+
+### 1. Create the OpenSearch domain (owner, AWS console)
+
+Before you start, set a budget alert, and check on AWS's pricing page what a `t3.small.search` node
+and 10 GB of gp3 cost and whether any free-tier hours apply to the account. This runbook does not
+state prices. Also check in the OpenSearch docs that `t3.small.search` supports fine-grained access
+control and encryption at rest; if it does not, stop.
+
+In the Amazon OpenSearch Service console, region `us-east-1` (next to the Pinecone index), create a
+domain with:
+
+1. Standard create, deployment without standby, one Availability Zone.
+2. Data nodes: instance type `t3.small.search`, 1 node.
+3. Storage: EBS, gp3, 10 GB.
+4. Network: public access.
+5. Fine-grained access control on, with the internal user database. Create a master user with a
+   long random password and keep it in a password manager; it is never used by `rtdp`.
+6. Encryption: require HTTPS for all traffic, node-to-node encryption on, encryption at rest on
+   (fine-grained access control requires all three).
+7. Domain access policy: allow any principal over HTTP (`es:ESHttp*`) on the domain's resources, so
+   fine-grained access control is the guard. The console's "Only use fine-grained access control"
+   option produces this; written out, the resource is
+   `arn:aws:es:us-east-1:<account-id>:domain/<domain-name>/*`.
+
+Success: the domain status is Active and the console shows its endpoint. That endpoint, with
+`https://`, is `RTDP_DOCS_OPENSEARCH_URL`.
+
+The next day, read the console's month-end cost forecast (see 9 below).
+
+### 2. Create the two OpenSearch users (owner)
+
+Sign in to OpenSearch Dashboards on the domain with the master user, open Security, and create
+two roles and two internal users (or do the same through the security plugin's REST API). What
+each user needs comes from the code:
+
+| User | Role scope | Operations the code performs |
+| --- | --- | --- |
+| `rtdp_build` | index pattern `rtdp-docs-*` | index exists, create index, delete index, bulk write, refresh, count, search (the eval's BM25 leg runs with this user in `rag-index`) |
+| `rtdp_read` | index pattern `rtdp-docs-*` | search only |
+
+Pick the matching action groups from the OpenSearch security plugin docs ("Default action groups"
+and "Permissions"). This runbook does not name them because they were not checked against a live
+domain; check there too whether bulk requests also need a cluster-level permission. Map each role
+to its user. Give each user a long random password.
+
+Check the read user (expected results; not yet run against a live domain):
+
+```powershell
+curl.exe -s -o NUL -w "%{http_code}
+" -u "rtdp_read:<password>" "https://<domain-endpoint>/rtdp-docs-*/_search"
+curl.exe -s -o NUL -w "%{http_code}
+" -u "rtdp_read:<password>" -X PUT "https://<domain-endpoint>/rtdp-docs-check"
+```
+
+Success: `200` for the search and `403` for the index creation.
+
+### 3. Pinecone and LangSmith keys (owner)
+
+- Pinecone: create a Starter project and an API key in the Pinecone console. `rtdp docs-index build`
+  creates the serverless index (`rtdp-docs`, 1024 dimensions, cosine, AWS `us-east-1`) on its first
+  run. The same setting is used by the build side and by `search_docs`, so the backends hold a key
+  that could also write. Whether your Pinecone plan offers a key restricted to reads is not checked
+  here; use one on the backends if it does.
+- LangSmith: create an API key in LangSmith's settings. Traces and eval uploads go to the US
+  endpoint `https://api.smith.langchain.com`, fixed by the constant `LANGSMITH_API_URL` in
+  `src/rtdp/agent/runtime.py` (and the same constant in `scripts/retrieval_eval.py`), so no
+  environment variable can redirect the key. An EU-region account needs that constant changed.
+  Check LangSmith's pricing page for the plan's trace cap and retention.
+
+### 4. Where each secret goes (owner)
+
+- GitHub `production` environment: secrets `RTDP_DOCS_PINECONE_API_KEY`,
+  `RTDP_DOCS_OPENSEARCH_AUTH` (`rtdp_build:<password>`) and `RTDP_LANGSMITH_API_KEY`; variable
+  `RTDP_DOCS_OPENSEARCH_URL`. Only the manual `rag-index` workflow reads them, and it sets them per
+  step, not for the whole job.
+- VM: add `RTDP_DOCS_PINECONE_API_KEY`, `RTDP_DOCS_OPENSEARCH_URL` and
+  `RTDP_DOCS_OPENSEARCH_AUTH=rtdp_read:<password>` to `/etc/rtdp/demo.env` (root, 0600; section M),
+  and optionally `RTDP_LANGSMITH_API_KEY`. The service reads the file when it restarts.
+- Space: the same names as Space secrets (the URL may be a variable).
+
+When `RTDP_LANGSMITH_API_KEY` is set on a backend, agent runs, including visitor questions and tool
+results, are traced to LangSmith. On the VM those tool results carry live OpenSky-derived data.
+
+### 5. Build, eval and promote with the `rag-index` workflow (gated like a deploy)
+
+The workflow is `workflow_dispatch` only, runs in the `production` environment, and its job runs only
+on `main`. In GitHub: Actions, `rag-index`, Run workflow on `main`, then approve the `production`
+deployment. Its steps:
+
+1. `rtdp docs-index fetch`: the pinned corpus into the build directory (restored from the
+   Actions cache, with the embedding cache).
+2. `rtdp docs-index build`: chunks, embeds only chunks missing from the cache, writes Pinecone
+   namespace `v<version>` and OpenSearch index `rtdp-docs-v<version>`, and adds the version to
+   `_meta` without activating it. The build directory is saved to the cache right after, even if
+   a later step fails.
+3. `scripts/retrieval_eval.py --upload`: scores the candidate version (the version is computed from
+   the same build directory, so eval must run on the directory that was built) and uploads the
+   dataset and experiments to LangSmith.
+4. `rtdp docs-index promote --eval results/retrieval_eval.json`: refuses unless the guard passes and
+   the eval's `index_version` equals the version being promoted.
+5. `scripts/retrieval_bench.py`: the ANN benchmark on the now-active version. It gates nothing.
+6. The two result JSONs are uploaded as the `retrieval-results` artifact. They are not committed by
+   the workflow; recording them in `results/` and running `make render-results` is a separate PR.
+
+Success: the promote step prints `promoted <version>`, and the artifact holds both JSONs.
+
+The rerank quota (500 a month, 60 a minute on Pinecone Starter) is shared between eval runs and the
+live demo's `search_docs`. An eval run spends about one rerank per question; run it when demo
+traffic is low. The script caps itself at `--rerank-rpm` (default 30) and checkpoints each finished
+question to `<out>.partial.jsonl`. A rerank 429 is retried once after about 60 s and then aborts the
+run; re-running with the same `--out` resumes from the checkpoint without re-spending finished
+questions.
+
+### 6. Status, promote and rollback by hand
+
+With the `[rag]` extra and the build user's settings in the shell (PowerShell):
+
+```powershell
+$env:UV_LINK_MODE="copy"
+uv sync --extra rag --extra agent
+$env:RTDP_DOCS_PINECONE_API_KEY="<pinecone key>"
+$env:RTDP_DOCS_OPENSEARCH_URL="https://<domain-endpoint>"
+$env:RTDP_DOCS_OPENSEARCH_AUTH="rtdp_build:<password>"
+uv run rtdp docs-index status
+```
+
+Success: JSON with `active`, `previous`, `versions`, and `counts` per version (`pinecone` and
+`opensearch` record counts, which should match).
+
+```powershell
+uv run rtdp docs-index promote --eval results/retrieval_eval.json   # newest build by default; --version <v> for another
+uv run rtdp docs-index rollback
+```
+
+Success: `promoted <version>`, or `rolled back to <version>`. `promote` exits 1 with
+`promote failed: ...` when the guard or the version check refuses, and exits 3 when the pointer
+moved but deleting old versions failed (re-run `status`). `rollback` only swaps the active and
+previous versions; it runs no guard, and versions already removed by retention cannot be restored
+this way. Without the `[rag]` extra these commands exit 2 with an install hint.
+
+### 7. Recovering an archived Pinecone index
+
+Whether and when Pinecone archives an inactive Starter index, and how a restore works on Starter,
+is not documented as of writing. While the index is unreachable, `search_docs` returns
+`lexical`. Check the index state in the Pinecone console and follow its restore option if one is
+offered. If the index is gone, re-run `rag-index`: `build` recreates the index and fills it from the
+cached embeddings (the `embedded=` count should be 0 if the Actions cache survived), and the run
+then evaluates and promotes that version again, because a new `_meta` has no active version.
+
+### 8. Local Airflow run (optional)
+
+`orchestration/airflow/docker-compose.yaml` runs the `docs_index` DAG (fetch, build, eval, promote;
+manual trigger only) on a local Airflow. It is for local use only and never runs on the VM. The DAG
+runs the eval with `--no-upload`, has no benchmark task, and runs promote only when eval succeeded.
+The Compose file installs the repo with pip, without `uv.lock`, so versions can differ from CI.
+
+```powershell
+cd orchestration/airflow
+Copy-Item .env.example .env   # gitignored; fill in the Airflow values and the RTDP_DOCS_* keys
+docker compose run --rm rtdp-venv
+docker compose up airflow-init
+docker compose up -d
+```
+
+Open `http://localhost:8080` with the user and password from `.env` and trigger `docs_index`.
+
+Success: all four tasks finish green. A failed eval leaves promote `upstream_failed`.
+
+### 9. Fallback check
+
+With no docs keys in the environment, the tool must answer from the lexical fallback:
+
+```powershell
+Remove-Item Env:\RTDP_DOCS_PINECONE_API_KEY -ErrorAction SilentlyContinue
+uv run --extra rag python -c "from rtdp.config import Settings; from rtdp.agent import docs; print(docs.search('rollback', settings=Settings(_env_file=None))['retrieval'])"
+```
+
+Success: `lexical`. On a backend, ask the demo a docs question and read the `search_docs` tool
+result: `"retrieval"` is `hybrid_rerank` when everything is configured, and `lexical` when the
+Pinecone key is unset or no version is promoted. The `rtdp.agent.retrieval` span carries the mode
+and, for `lexical`, the reason code.
+
+### 10. Cost watch
+
+- The day after creating the domain, read the AWS console's month-end forecast. If it burns the
+  credits faster than planned, decide then.
+- On an AWS Free-plan account, using up the credits or reaching the plan's end date (2027-05-06 for
+  this account) closes the account. Two weeks before either, decide: upgrade the account, or
+  delete the domain. Deleting it moves search to `dense_rerank`; then remove
+  `RTDP_DOCS_OPENSEARCH_URL` and `RTDP_DOCS_OPENSEARCH_AUTH` from the backends.
+- Watch Pinecone's usage page for embedding tokens and reranks. When reranks run out, results come
+  back as `hybrid` until the month resets.

@@ -1,6 +1,7 @@
 # 6. Gated map refresh and docs search in the demo agent
 
-Status: Accepted. Amends ADR 0002.
+Status: Accepted. Amends ADR 0002. Amended by [ADR 0007](0007-hybrid-rag-pinecone-opensearch.md):
+`search_docs` now uses hybrid retrieval when configured, with this lexical search as its fallback.
 
 Date: 2026-12-03
 

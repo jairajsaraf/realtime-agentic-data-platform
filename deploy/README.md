@@ -12,6 +12,14 @@ a single host. **Nothing here provisions cloud resources or contains real secret
 > **VPS backend.** `vps/` runs the Space's `app.py` in live OpenSky mode on one VM (venv + systemd,
 > Caddy in front), deployed by the `deploy-vps` CI job. See RUNBOOK section M.
 
+> **Docs search on the demo backends.** The VM and the Space install `rtdp[agent,otel,rag]` from
+> `hf-space/requirements.txt` (the VM's `vps/host_update.sh` installs from the same file). The
+> agent's `search_docs` uses hybrid retrieval when `RTDP_DOCS_PINECONE_API_KEY`,
+> `RTDP_DOCS_OPENSEARCH_URL` and `RTDP_DOCS_OPENSEARCH_AUTH` (the `rtdp_read` user) are set and an
+> index version has been promoted, and keyword search over the tracked docs otherwise. With
+> `RTDP_LANGSMITH_API_KEY` set, agent runs, including visitor questions and tool results, are
+> traced to LangSmith. Set these by name only, never committed; RUNBOOK section N.
+
 - `Dockerfile` (repo root) — one image; entrypoint is the `rtdp` CLI.
 - `docker-compose.yml` — `api` (read API, always on) + `stream` (micro-batch writer, **opt-in via the
   `ingestion` profile**), a one-shot `maintain` profile, an `s3` profile (MinIO object storage), an
@@ -167,10 +175,14 @@ All runtime config flows through the existing `RTDP_*` settings. Two equivalent 
 - **GitHub `production` environment secrets** hold `HF_TOKEN` (used by `deploy-space`) and
   `VPS_SSH_KEY` and `VPS_KNOWN_HOSTS` (used by `deploy-vps`); the variables are `HF_SPACE_ID`,
   `HF_USERNAME` and `VPS_HOST`. (The SSH deploy credentials of the retired host are no longer used.)
+  For the manual `rag-index` workflow the same environment holds the secrets
+  `RTDP_DOCS_PINECONE_API_KEY`, `RTDP_DOCS_OPENSEARCH_AUTH` (the `rtdp_build` user) and
+  `RTDP_LANGSMITH_API_KEY`, and the variable `RTDP_DOCS_OPENSEARCH_URL`.
 - **Doppler** (on the host) injects the **app/runtime `RTDP_*`** secrets (plus `DD_API_KEY` and the
   MinIO/AWS credentials) into the containers via `doppler run -- docker compose ...`.
 
-No keys are stored in the repo; CI never receives app runtime secrets.
+No keys are stored in the repo. The push and PR jobs in `ci.yml` never receive app runtime
+secrets; only the manual `rag-index` workflow receives the docs index secrets above, per step.
 
 ## Snapshot maintenance
 
@@ -203,8 +215,9 @@ publishing, and publishing separate from deployment.
 - **`publish-image`** (push to `main` only; needs lint/unit + telemetry-otel + LocalStack integration + smoke) —
   builds and pushes `ghcr.io/<owner>/<repo>:<sha>` and `:latest` using the built-in
   `GITHUB_TOKEN` (`packages: write`). No external/cloud secret.
-- **`deploy-space`** (push to `main` only; needs `test`, `agent-extra`, `telemetry-otel`,
-  `frontend`, `integration-localstack` and `docker-smoke`; `environment: production`) — pushes
+- **`deploy-space`** (push to `main` only; needs `test`, `agent-extra`, `rag-extra`,
+  `telemetry-otel`, `frontend`, `integration-localstack` and `docker-smoke`;
+  `environment: production`) — pushes
   `deploy/hf-space/` to the Hugging Face Space with plain git, no third-party action.
   `deploy/hf-space/deploy.sh` stages the Space files, replaces the
   `__RTDP_COMMIT_SHA__` placeholder in `requirements.txt` with the commit being deployed, and does a
@@ -215,6 +228,11 @@ publishing, and publishing separate from deployment.
 - **`deploy-vps`** (push to `main` only; same `needs` list; `environment: production`) — SSH to the
   Oracle VM, where a forced command runs `vps/host_update.sh` with the commit SHA. It does nothing
   until the `VPS_HOST` variable is set. See RUNBOOK section M.
+- **`rag-extra`**, **`rag-services`** and **`airflow-dag`** (every push + PR; no secrets) test the
+  docs retrieval code with fakes, a local OpenSearch container, and an Airflow install of its own.
+- **`rag-index`** (`.github/workflows/rag-index.yml`; manual `workflow_dispatch` only, `main` only,
+  `environment: production`) fetches, builds, evaluates, promotes and benchmarks the live docs
+  indexes. It is gated like a deploy; see RUNBOOK section N.
 - The earlier SSH `deploy` job, which targeted the retired VM host, was removed. `host_deploy.sh` and
   `bootstrap_host.sh` remain for the portable VM path below.
 
@@ -229,6 +247,9 @@ publishing, and publishing separate from deployment.
   anonymously pullable.
 - For `deploy-vps`, add the `production` secrets `VPS_SSH_KEY` and `VPS_KNOWN_HOSTS` and the
   variable `VPS_HOST`.
+- For `rag-index`, add the `production` secrets `RTDP_DOCS_PINECONE_API_KEY`,
+  `RTDP_DOCS_OPENSEARCH_AUTH` and `RTDP_LANGSMITH_API_KEY` and the variable
+  `RTDP_DOCS_OPENSEARCH_URL` (RUNBOOK section N).
 - No other repository secrets are required beyond the existing `CODECOV_TOKEN`. The old
   `DEPLOY_SSH_*` secrets are no longer used and can be deleted.
 

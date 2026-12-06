@@ -1,8 +1,10 @@
-"""Lexical search over the project's tracked markdown docs.
+"""Docs search for the agent: hybrid retrieval via rtdp.rag when configured, else FTS5.
 
-This is the one exception to the agent's HTTP-only rule: it reads a fixed allowlist of tracked
-markdown files (README, RUNBOOK, deploy guides, ADRs) and nothing else. Never tables, the
-catalog, DuckDB/Iceberg, ingest or maintenance code. The index is an in-memory SQLite FTS5
+This is the one exception to the agent's HTTP-only rule. With Settings that carry the docs keys and
+the [rag] extra, `search()` delegates to rtdp.rag.search (Pinecone and OpenSearch, read-only).
+Otherwise, or when that path is unavailable, it runs a lexical search over a fixed allowlist of
+tracked markdown files (README, RUNBOOK, deploy guides, ADRs) and nothing else. Never tables, the
+catalog, DuckDB/Iceberg, ingest or maintenance code. The lexical index is an in-memory SQLite FTS5
 table, so no file or database is ever written or opened.
 """
 

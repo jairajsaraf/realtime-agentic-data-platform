@@ -1,7 +1,9 @@
 """Stage D agentic layer: a natural-language agent that calls the Stage 2A read API as tools.
 
-Strictly read-only and human-in-the-loop. The agent is an HTTP client of the serving API only —
-it never imports the query/catalog/DuckDB/ingest/maintenance layers and adds no write surface.
+Strictly read-only and human-in-the-loop. The agent reads data only as an HTTP client of the
+serving API; its one other read is the docs search (:mod:`rtdp.agent.docs`, which may call
+:mod:`rtdp.rag`). It never imports the query/catalog/DuckDB/ingest/maintenance layers and adds no
+write surface.
 
 The tool layer (:mod:`rtdp.agent.tools`, :mod:`rtdp.agent.dq`) needs no extra. The loop, the
 chat-model boundary, and the runtime wiring need the optional ``[agent]`` extra (LangChain), so

@@ -1,7 +1,10 @@
 """The docs_index DAG: import, task order, and dag.test() with stub commands.
 
 Needs Airflow (installed alone in the CI `airflow-dag` job, never in pyproject/uv.lock); POSIX
-only, since the tasks run bash.
+only, since the tasks run bash. Airflow reads AIRFLOW_HOME, the dags folder and the database at
+import time, so the CI job sets them at job level (dags folder = orchestration/airflow/dags,
+migrated database) before Python starts; the fixture only sets the RTDP_AIRFLOW_* paths, which
+the DAG file reads when `dag.test()` parses the bundle.
 """
 
 import importlib.util
@@ -35,9 +38,6 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setenv("RTDP_AIRFLOW_BIN_DIR", f"{bin_dir}/")
     monkeypatch.setenv("RTDP_AIRFLOW_REPO_DIR", str(repo))
     monkeypatch.setenv("RTDP_AIRFLOW_OUT_DIR", str(out))
-    monkeypatch.setenv("AIRFLOW_HOME", str(tmp_path / "af"))
-    monkeypatch.setenv("AIRFLOW__CORE__LOAD_EXAMPLES", "False")
-    monkeypatch.setenv("AIRFLOW__DATABASE__SQL_ALCHEMY_CONN", f"sqlite:///{tmp_path}/af.db")
     spec = importlib.util.spec_from_file_location("docs_index_dag", DAG_FILE)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
@@ -73,4 +73,5 @@ def test_failing_eval_skips_promote(env, monkeypatch):
     monkeypatch.setenv("STUB_EVAL_FAIL", "1")
     states = _states(dag.test())
     assert states["eval"] == "failed" and states["promote"] in {"upstream_failed", "skipped"}
-    assert not any(ln.startswith("rtdp promote") for ln in log.read_text().splitlines())
+    lines = log.read_text().splitlines()
+    assert len(lines) == 3 and not any(ln.startswith("rtdp docs-index promote") for ln in lines)

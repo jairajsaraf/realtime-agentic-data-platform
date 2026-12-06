@@ -139,17 +139,18 @@ def test_build_twice_is_noop_and_change_reembeds_only_changed(tmp_path, corpus):
     assert stores.read_meta()["active"] is None  # build never promotes
 
 
-def good_eval(tmp_path, hi=0.9, fts=0.6, bm25=0.7):
+def good_eval(tmp_path, version, hi=0.9, fts=0.6, bm25=0.7):
     p = tmp_path / "eval.json"
     m = {"point": 0.0, "ci95": [0, hi]}
     p.write_text(
         json.dumps(
             {
+                "index_version": version,
                 "methods": {
                     "fts5": {"recall@5": {"point": fts, "ci95": [0, 1]}},
                     "bm25": {"recall@5": {"point": bm25, "ci95": [0, 1]}},
                     "hybrid_rerank": {"recall@5": m},
-                }
+                },
             }
         )
     )
@@ -160,20 +161,19 @@ def test_guard_refuses_and_accepts(tmp_path, corpus):
     stores, _ = make()
     v = rb.build(stores, tmp_path, {}, tmp_path).version
     with pytest.raises(rb.PromotionRefused, match="0.650.*0.600.*0.700"):
-        rb.promote(stores, good_eval(tmp_path, hi=0.65))
+        rb.promote(stores, good_eval(tmp_path, v, hi=0.65))
     assert stores.read_meta()["active"] is None
-    assert rb.promote(stores, good_eval(tmp_path)) == v
+    assert rb.promote(stores, good_eval(tmp_path, v)) == v
     assert stores.read_meta()["active"] == v
 
 
 def test_promote_rollback_and_retention_keeps_two(tmp_path, corpus):
     stores, _ = make()
-    ev = good_eval(tmp_path)
     versions = []
     for i in range(4):
         corpus[0] = row("a.md", "A", f"alpha {i}")
         versions.append(rb.build(stores, tmp_path, {}, tmp_path).version)
-        rb.promote(stores, ev)
+        rb.promote(stores, good_eval(tmp_path, versions[-1]))
     m = stores.read_meta()
     assert (m["active"], m["previous"], m["versions"]) == (versions[3], versions[2], versions[2:])
     assert set(stores.pine_counts()) == {"v" + v for v in versions[2:]} | {"_meta"}
@@ -263,14 +263,13 @@ def test_late_embed_failure_keeps_earlier_batches(tmp_path, monkeypatch):
 
 def test_retention_uses_fresh_meta_not_stale_read(tmp_path, corpus):
     stores, _ = make()
-    ev = good_eval(tmp_path)
     vs = []
     for i in range(3):
         corpus[0] = row("a.md", "A", f"alpha {i}")
         vs.append(rb.build(stores, tmp_path, {}, tmp_path).version)
     stale = stores.read_meta()  # active None
     stores.read_meta = lambda: dict(stale)  # fetch keeps returning stale meta after promote
-    rb.promote(stores, ev, vs[0])
+    rb.promote(stores, good_eval(tmp_path, vs[0]), vs[0])
     assert vs[0] in {k[1:] for k in stores.pine_counts()}
     assert f"rtdp-docs-v{vs[0]}" in stores.os.docs
 
@@ -284,7 +283,7 @@ def test_retention_failure_reports_promoted(tmp_path, corpus, capsys, monkeypatc
 
     monkeypatch.setattr(stores, "drop_old", boom)
     with pytest.raises(rb.RetentionFailed) as e:
-        rb.promote(stores, good_eval(tmp_path))
+        rb.promote(stores, good_eval(tmp_path, v))
     assert str(e.value).startswith(f"promoted {v}; retention failed") and "s3cret" not in str(
         e.value
     )
@@ -346,3 +345,12 @@ def test_make_stores_only_build_creates_index_and_embedder(monkeypatch):
     assert log == []
     make_stores(s, build=True)
     assert log == ["create", "embeddings"]
+
+
+def test_promote_refuses_eval_of_another_version(tmp_path, corpus):
+    stores, _ = make()
+    v = rb.build(stores, tmp_path, {}, tmp_path).version
+    with pytest.raises(rb.PromotionRefused, match="eval scored version 'old'"):
+        rb.promote(stores, good_eval(tmp_path, "old"))
+    assert stores.read_meta()["active"] is None
+    assert rb.promote(stores, good_eval(tmp_path, v)) == v

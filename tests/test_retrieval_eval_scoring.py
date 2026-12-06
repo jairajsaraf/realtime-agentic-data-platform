@@ -414,6 +414,41 @@ def test_pinecone_runners_with_fakes(monkeypatch):
     assert sleeps and sleeps[0] > 0  # second call is throttled
 
 
+def _two_version_conn(monkeypatch):
+    pytest.importorskip("langchain_classic")
+    pytest.importorskip("langchain_pinecone")
+    pytest.importorskip("opensearchpy")
+    from rtdp.rag import search as rs
+    from tests.test_rag_search import FakeEmb, FakeIndex, FakeOS
+
+    class TwoVersions(FakeIndex):
+        def fetch(self, ids, namespace, **kw):
+            if namespace == "_meta":
+                md = {"active": "7", "previous": "", "versions": ["7", "9"]}
+                return SimpleNamespace(vectors={"active": SimpleNamespace(metadata=md)})
+            return super().fetch(ids, namespace, **kw)
+
+    conn = {
+        "index": TwoVersions(["a"]), "embed": FakeEmb(), "infer": None,
+        "prefix": "rtdp-docs", "os": FakeOS(["a"]),
+    }  # fmt: skip
+    monkeypatch.setattr(rs, "_connect", lambda settings: conn)
+    return rs, conn
+
+
+def test_eval_scores_built_but_not_active_version(monkeypatch):
+    _, conn = _two_version_conn(monkeypatch)
+    runners, ver, _ = ev.pinecone_runners(None, {}, ["dense"], 0, version="9")
+    runners["dense"]("q")
+    assert ver == "9" and conn["index"].queries[0]["namespace"] == "v9"
+
+
+def test_eval_refuses_unbuilt_version(monkeypatch):
+    rs, _ = _two_version_conn(monkeypatch)
+    with pytest.raises(rs.RagUnavailable, match="version 8 is not built; run `rtdp docs-index"):
+        ev.pinecone_runners(None, {}, ["dense"], 0, version="8")
+
+
 # ------------------------------------------------------------------ ANN bench
 def test_bench_recall_at_10_on_toy_vectors():
     rng = np.random.default_rng(0)

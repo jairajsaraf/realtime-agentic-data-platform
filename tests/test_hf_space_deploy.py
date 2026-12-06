@@ -189,3 +189,13 @@ def test_deploy_script_has_no_force_push_and_no_shell_tracing():
     script = (SPACE_DIR / "deploy.sh").read_text(encoding="utf-8")
     assert "--force" not in script and "push -f" not in script
     assert not re.search(r"^\s*set\s+-\w*x", script, re.MULTILINE)
+
+
+def test_rag_index_workflow_is_dispatch_only_and_scoped():
+    wf = (REPO / ".github" / "workflows" / "rag-index.yml").read_text(encoding="utf-8")
+    triggers = re.search(r"^on:\n((?:[ ]+.*\n|\n)+)", wf, re.M).group(1)
+    assert triggers.split() == ["workflow_dispatch:"]  # no push, pull_request or schedule
+    assert "environment: production" in wf and "if: github.ref == 'refs/heads/main'" in wf
+    assert "group: rag-index" in wf and "timeout-minutes:" in wf
+    # secrets only as step-level env: nothing above `steps:` may mention them
+    assert "secrets." not in wf.split("steps:")[0]

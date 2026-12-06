@@ -334,12 +334,34 @@ def bm25_runner(client, index: str, chunk_map: dict | None = None):
 _KEYS = ("source", "path", "heading_path")
 
 
-def pinecone_runners(settings, chunk_map: dict, methods, throttle, sleep=time.sleep):
-    """dense / hybrid / hybrid_rerank from rtdp.rag.search internals; legs shared per question."""
+def _built_versions(conn) -> list:
+    from rtdp.rag import search as rs
+    from rtdp.rag.store import Stores
+
+    st = Stores(conn["index"], None, conn["prefix"], None, os_bulk=lambda *a, **k: None)
+    try:
+        return st.read_meta(_request_timeout=rs.PINE_TIMEOUT)["versions"]
+    except Exception as exc:
+        raise rs.RagUnavailable(
+            f"Pinecone _meta read failed: {type(exc).__name__}", "meta"
+        ) from None
+
+
+def pinecone_runners(settings, chunk_map: dict, methods, throttle, version=None, sleep=time.sleep):
+    """dense / hybrid / hybrid_rerank from rtdp.rag.search internals; legs shared per question.
+
+    `version` is the candidate build to score (it must be built); None scores the active one."""
     from rtdp.rag import search as rs
 
     conn = rs._connect(settings)
-    ver = rs._active_version(conn)
+    if version is None:
+        ver = rs._active_version(conn)
+    else:
+        ver = version
+        if ver not in _built_versions(conn):
+            raise rs.RagUnavailable(
+                f"version {ver} is not built; run `rtdp docs-index build`", "no_version"
+            )
     from langchain_pinecone import PineconeVectorStore
 
     vs = PineconeVectorStore(
@@ -568,14 +590,14 @@ def main(
 
             try:
                 pine, ver, conn = pinecone_runners(
-                    settings, chunk_map, [m for m in methods if m != "fts5"], 60.0 / args.rerank_rpm
+                    settings,
+                    chunk_map,
+                    [m for m in methods if m != "fts5"],
+                    60.0 / args.rerank_rpm,
+                    version=index_version,
                 )
             except RagUnavailable as exc:
                 return _fail(f"hybrid retrieval unavailable: {exc.reason}")
-            if ver != index_version:
-                return _fail(
-                    f"build dir chunks ({index_version}) differ from the active index ({ver})"
-                )
             if "bm25" in methods or "hybrid" in methods or "hybrid_rerank" in methods:
                 if conn["os"] is None:
                     return _fail("OpenSearch is not configured (RTDP_DOCS_OPENSEARCH_URL/_AUTH)")

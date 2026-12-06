@@ -203,6 +203,12 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+    # Airflow fixes these at import time, so they are set before Python starts. The dags folder
+    # is what dag.test() parses; the database is the default sqlite file under AIRFLOW_HOME.
+    env:
+      AIRFLOW_HOME: ${{ github.workspace }}/.airflow-home
+      AIRFLOW__CORE__DAGS_FOLDER: ${{ github.workspace }}/orchestration/airflow/dags
+      AIRFLOW__CORE__LOAD_EXAMPLES: "False"
     steps:
       - uses: actions/checkout@v4
       - name: Install uv
@@ -214,6 +220,10 @@ jobs:
           uv venv .airflow-venv --python 3.12
           uv pip install --python .airflow-venv/bin/python "apache-airflow==3.4.0" pytest \
             --constraint "https://raw.githubusercontent.com/apache/airflow/constraints-3.4.0/constraints-3.12.txt"
+      - name: Migrate the Airflow database
+        run: |
+          mkdir -p "$AIRFLOW_HOME"
+          .airflow-venv/bin/airflow db migrate
       - name: DAG import, task order, dag.test() with stub commands
         run: .airflow-venv/bin/python -m pytest tests/test_airflow_dag.py --noconftest -o addopts="" -q
 

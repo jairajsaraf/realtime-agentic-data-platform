@@ -19,7 +19,7 @@ from airflow.sdk import DAG
 REPO = shlex.quote(os.environ.get("RTDP_AIRFLOW_REPO_DIR", "/opt/rtdp"))
 BIN = os.environ.get("RTDP_AIRFLOW_BIN_DIR", "")
 OUT = shlex.quote(os.environ.get("RTDP_AIRFLOW_OUT_DIR", "/tmp/rtdp-docs-index"))
-RTDP = f"{BIN}rtdp docs-index"
+RTDP = f"{shlex.quote(BIN + 'rtdp')} docs-index"
 EVAL_JSON = f"{OUT}/retrieval_eval.json"
 
 with DAG(dag_id="docs_index", schedule=None, catchup=False, tags=["rtdp", "rag"]) as dag:
@@ -29,7 +29,7 @@ with DAG(dag_id="docs_index", schedule=None, catchup=False, tags=["rtdp", "rag"]
         task_id="eval",
         bash_command=(
             f"mkdir -p {OUT} && cd {REPO} && "
-            f"{BIN}python scripts/retrieval_eval.py --no-upload --out {EVAL_JSON}"
+            f"{shlex.quote(BIN + 'python')} scripts/retrieval_eval.py --no-upload --out {EVAL_JSON}"
         ),
     )
     promote = BashOperator(

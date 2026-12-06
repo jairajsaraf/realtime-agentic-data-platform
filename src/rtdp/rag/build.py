@@ -124,7 +124,9 @@ def guard(eval_data: dict) -> tuple[bool, float, float, float]:
 
 def promote(stores: Stores, eval_path: Path, version: str | None = None) -> str:
     try:
-        ok, hi, fts, bm25 = guard(json.loads(Path(eval_path).read_text(encoding="utf-8")))
+        doc = json.loads(Path(eval_path).read_text(encoding="utf-8"))
+        ok, hi, fts, bm25 = guard(doc)
+        scored = doc.get("index_version")
     except (OSError, KeyError, IndexError, TypeError, ValueError) as e:
         raise PromotionRefused(f"unreadable eval file {eval_path}: {type(e).__name__}") from None
     if not ok:
@@ -136,6 +138,8 @@ def promote(stores: Stores, eval_path: Path, version: str | None = None) -> str:
     version = version or (m["versions"][-1] if m["versions"] else None)
     if version not in m["versions"]:
         raise PromotionRefused(f"unknown version {version!r}; built: {m['versions']}")
+    if scored != version:
+        raise PromotionRefused(f"eval scored version {scored!r}, not {version!r}; re-run the eval")
     if version != m["active"]:
         m = {"active": version, "previous": m["active"], "versions": m["versions"]}
         stores.write_meta(m["active"], m["previous"], m["versions"])

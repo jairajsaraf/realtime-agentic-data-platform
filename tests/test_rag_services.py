@@ -108,7 +108,9 @@ def test_eval_runner_fts5_and_bm25_write_json(stores, tmp_path):
 
 
 def test_build_twice_second_build_embeds_nothing(tmp_path, monkeypatch):
-    """Real OpenSearch, fake Pinecone index and embedder (Pinecone Local is end-of-life)."""
+    """Real OpenSearch, fake Pinecone index and embedder (Pinecone Local is end-of-life).
+    Covers the already-built shortcut only; the embed cache is tested with fakes in test_rag_build.
+    """
     from types import SimpleNamespace
 
     pytest.importorskip("langchain_text_splitters")

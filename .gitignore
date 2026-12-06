@@ -43,3 +43,4 @@ results/*
 !results/agent_eval_run5.json
 !results/opensky_live_run.json
 !results/metrics.json
+_rag_build/

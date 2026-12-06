@@ -1,0 +1,76 @@
+{
+  "stack": [
+    {
+      "name": "iceberg",
+      "repo": "apache/iceberg",
+      "commit": "bdeb3627537e2f4418553c7af4b7ee64774a0318",
+      "include": ["docs/docs"],
+      "exclude": [],
+      "licence": "Apache-2.0",
+      "licence_file": "LICENSE",
+      "strip_prefix": "docs/docs/",
+      "url_base": "https://iceberg.apache.org/docs/latest/",
+      "url_suffix": "/"
+    },
+    {
+      "name": "pyiceberg",
+      "repo": "apache/iceberg-python",
+      "commit": "9abf5b1919f5767b8bd70a8fc9135183a7026257",
+      "include": ["mkdocs/docs"],
+      "exclude": [],
+      "licence": "Apache-2.0",
+      "licence_file": "LICENSE",
+      "strip_prefix": "mkdocs/docs/",
+      "url_base": "https://py.iceberg.apache.org/",
+      "url_suffix": "/"
+    },
+    {
+      "name": "duckdb",
+      "repo": "duckdb/duckdb-web",
+      "commit": "1003cfafed3b075ab670be5fde5275f59c948f22",
+      "include": ["docs/2.0"],
+      "exclude": [],
+      "licence": "MIT",
+      "licence_file": "LICENSE",
+      "strip_prefix": "docs/2.0/",
+      "url_base": "https://duckdb.org/docs/stable/",
+      "url_suffix": ""
+    },
+    {
+      "name": "fastapi",
+      "repo": "fastapi/fastapi",
+      "commit": "0124309edd2a59c8413716739e267c4f4e6e2d14",
+      "include": ["docs/en/docs"],
+      "exclude": [],
+      "licence": "MIT",
+      "licence_file": "LICENSE",
+      "strip_prefix": "docs/en/docs/",
+      "url_base": "https://fastapi.tiangolo.com/",
+      "url_suffix": "/"
+    },
+    {
+      "name": "langchain",
+      "repo": "langchain-ai/docs",
+      "commit": "020f134e2c299cda7a57dcf0b65ccce2f5c91a8e",
+      "include": ["src"],
+      "exclude": ["src/oss/javascript", "src/snippets/code-samples"],
+      "licence": "MIT",
+      "licence_file": "LICENSE",
+      "strip_prefix": "src/",
+      "url_base": "https://docs.langchain.com/",
+      "url_suffix": ""
+    }
+  ],
+  "aim": {
+    "licence": "public-domain-us-gov",
+    "licence_note": "Work of the US federal government; no copyright under 17 U.S.C. 105.",
+    "index_url": "https://www.faa.gov/air_traffic/publications/atpubs/aim_html/",
+    "effective_date": null,
+    "pages": []
+  },
+  "notes": {
+    "duckdb": "docs/current and docs/lts in duckdb-web hold only clients/; the full docs of the latest release live in docs/2.0 (latest_short_duckdb_version 2.0). Older versions are excluded by not listing them.",
+    "langchain": "No versioned copies found in src/; the JavaScript duplicate and the code-sample snippets are excluded.",
+    "aim": "pages is empty: faa.gov returned 403 to the declared rtdp-docs-fetch User-Agent, so no sha256 pins could be computed. Fill pages as {file, url, sha256} and effective_date, then re-run fetch."
+  }
+}

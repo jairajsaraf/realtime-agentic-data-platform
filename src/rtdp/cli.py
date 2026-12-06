@@ -309,6 +309,35 @@ def _mcp(settings: Settings, args: argparse.Namespace) -> int:
     return mcp_serve(settings)
 
 
+def _docs_index(args: argparse.Namespace) -> int:
+    from pathlib import Path
+
+    from .agent.docs import default_root
+    from .rag.parse import iter_corpus
+    from .rag.sources import fetch_aim, fetch_repo, load_manifest
+
+    only = set(args.only.split(",")) if args.only else {"project", "aim", "stack"}
+    build, manifest = Path(args.build_dir), load_manifest()
+    if "stack" in only:
+        for entry in manifest["stack"]:
+            fetch_repo(entry, build)
+    if "aim" in only:
+        if not manifest["aim"]["pages"]:
+            print("aim: no pages pinned in sources.json; skipped", file=sys.stderr)
+        fetch_aim(manifest["aim"], build)
+    root = default_root()
+    if root is None:
+        only.discard("project")
+    counts: dict[str, tuple[set[str], int]] = {}
+    for source, path, _url, _lic, _sec in iter_corpus(build, manifest, root or Path("."), only):
+        files, n = counts.get(source, (set(), 0))
+        files.add(path)
+        counts[source] = (files, n + 1)
+    for source, (files, n) in sorted(counts.items()):
+        print(f"{source}: {len(files)} files, {n} sections")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="rtdp", description="Stage 1 Iceberg lakehouse CLI")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -399,6 +428,14 @@ def main(argv: list[str] | None = None) -> int:
         "--api-url", default=None, help="read API base URL (default: settings / local serve)"
     )
 
+    docs = sub.add_parser("docs-index", help="Docs corpus for the agent's docs search (Stage F)")
+    docs_sub = docs.add_subparsers(dest="docs_command", required=True)
+    fetch = docs_sub.add_parser("fetch", help="Fetch the pinned docs corpus and print counts")
+    fetch.add_argument(
+        "--build-dir", default="_rag_build", help="fetch target (default _rag_build)"
+    )
+    fetch.add_argument("--only", default=None, help="comma list of project,aim,stack")
+
     args = parser.parse_args(argv)
     settings = Settings()
 
@@ -418,6 +455,8 @@ def main(argv: list[str] | None = None) -> int:
         return _agent(settings, args)
     if args.command == "mcp":
         return _mcp(settings, args)
+    if args.command == "docs-index":
+        return _docs_index(args)
 
     parser.print_help()
     return 1

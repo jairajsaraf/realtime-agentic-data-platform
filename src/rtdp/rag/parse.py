@@ -5,13 +5,20 @@ from __future__ import annotations
 import re
 from collections.abc import Iterator
 from dataclasses import dataclass
+from fnmatch import fnmatch
 from html.parser import HTMLParser
 from pathlib import Path
 
-_HEADING_RE = re.compile(r"^(#{1,6})\s+(.*?)\s*#*\s*$")
+_HEADING_RE = re.compile(r"^(#{1,6})\s+(.*?)(?:\s+#+)?\s*$")
+_ANCHOR_RE = re.compile(r"\s*\{\s*#[\w-]+\s*\}\s*$")
 _FRONT_RE = re.compile(r"\A---\s*\n(.*?)\n---\s*\n", re.DOTALL)
 _TITLE_RE = re.compile(r"^title:\s*(.+?)\s*$", re.MULTILINE)
 _JSX_TAG_RE = re.compile(r"</?[A-Z][\w.]*(?:\s[^<>]*?)?/?>")
+_FENCE_RE = re.compile(r"\s*(`{3,}|~{3,})(.*)$")
+_HTML_COMMENT_RE = re.compile(r"<!--.*?-->", re.DOTALL)
+_JS_BLOCK_RE = re.compile(r"^:::js[ \t]*\n.*?^:::[ \t]*$", re.DOTALL | re.MULTILINE)
+_MARKER_RE = re.compile(r"^:::\w*[ \t]*$\n?", re.MULTILINE)
+_MDX_COMMENT_RE = re.compile(r"\{/\*.*?\*/\}", re.DOTALL)
 
 
 @dataclass(frozen=True)
@@ -20,17 +27,38 @@ class Section:
     text: str
 
 
+def _fence(line: str, fence: tuple[str, int] | None) -> tuple[str, int] | None:
+    """Next fence state: close only on the same char, a run >= the opener, no info string."""
+    m = _FENCE_RE.match(line)
+    if not m:
+        return fence
+    run, info = m.groups()
+    if fence is None:
+        return (run[0], len(run))
+    if run[0] == fence[0] and len(run) >= fence[1] and not info.strip():
+        return None
+    return fence
+
+
+def _front(text: str) -> tuple[str, str]:
+    """Split YAML front matter off: (title or "", body)."""
+    m = _FRONT_RE.match(text)
+    if not m:
+        return "", text
+    t = _TITLE_RE.search(m.group(1))
+    return (t.group(1).strip("\"'") if t else ""), text[m.end() :]
+
+
 def _split(text: str, title: str = "") -> list[Section]:
     """Split by ATX headings (skipping fenced code), keeping the full heading path."""
     stack: list[tuple[int, str]] = [(0, title)] if title else []
     out: list[tuple[str, list[str]]] = [(" > ".join(h for _, h in stack), [])]
     fence = None
     for line in text.splitlines():
-        marker = line.lstrip()[:3]
-        if marker in ("```", "~~~"):
-            fence = None if fence == marker else (fence or marker)
-        elif fence is None and (m := _HEADING_RE.match(line)):
-            level, head = len(m.group(1)), m.group(2).strip()
+        was = fence
+        fence = _fence(line, fence)
+        if fence is None and was is None and (m := _HEADING_RE.match(line)):
+            level, head = len(m.group(1)), _ANCHOR_RE.sub("", m.group(2).strip())
             if title and level == 1 and len(stack) == 1:
                 stack = []  # the document's own h1 replaces the front-matter title
             while stack and stack[-1][0] >= level:
@@ -43,26 +71,40 @@ def _split(text: str, title: str = "") -> list[Section]:
 
 
 def parse_md(text: str) -> list[Section]:
-    return _split(_FRONT_RE.sub("", text, count=1) if text.startswith("---") else text)
+    title, body = _front(text)
+    return _split(_HTML_COMMENT_RE.sub("", body), title)
+
+
+def _clean_prose(chunk: str) -> str:
+    chunk = _MDX_COMMENT_RE.sub("", _HTML_COMMENT_RE.sub("", chunk))
+    chunk = _JSX_TAG_RE.sub("", chunk)  # [^<>] spans newlines: multi-line opening tags go too
+    kept, depth = [], 0
+    for line in chunk.splitlines():
+        if depth > 0 or re.match(r"^(import|export)\s", line):
+            depth = max(
+                0, depth + sum(line.count(c) for c in "({[") - sum(line.count(c) for c in ")}]")
+            )
+            continue
+        kept.append(line)
+    return _MARKER_RE.sub("", "\n".join(kept) + "\n")
 
 
 def parse_mdx(text: str) -> list[Section]:
-    title = ""
-    if m := _FRONT_RE.match(text):
-        t = _TITLE_RE.search(m.group(1))
-        title = t.group(1).strip("\"'") if t else ""
-        text = text[m.end() :]
-    kept, fence = [], None
+    title, text = _front(text)
+    text = _JS_BLOCK_RE.sub("", text)
+    out, prose, fence = [], [], None
     for line in text.splitlines():
-        marker = line.lstrip()[:3]
-        if marker in ("```", "~~~"):
-            fence = None if fence == marker else (fence or marker)
-        elif fence is None:
-            if re.match(r"^(import|export)\s", line):
-                continue
-            line = _JSX_TAG_RE.sub("", line)
-        kept.append(line)
-    return _split("\n".join(kept), title)
+        was = fence
+        fence = _fence(line, fence)
+        if fence is None and was is None:
+            prose.append(line)
+            continue
+        if was is None:  # opening fence line: flush prose first
+            out.append(_clean_prose("\n".join(prose)))
+            prose = []
+        out.append(line + "\n")
+    out.append(_clean_prose("\n".join(prose)))
+    return _split("".join(out), title)
 
 
 class _Html(HTMLParser):
@@ -88,6 +130,8 @@ class _Html(HTMLParser):
             self._drop += 1
         elif self._drop:
             return
+        elif tag == "br" and self._head:
+            self._buf.append(" ")
         elif tag == "pre":
             self._flush()
             self._pre += 1
@@ -102,6 +146,8 @@ class _Html(HTMLParser):
         if tag in self._DROP:
             self._drop = max(0, self._drop - 1)
         elif self._drop:
+            return
+        elif tag == "br" and self._head:
             return
         elif tag == "pre":
             self.lines.append("".join(self._buf).strip("\n"))
@@ -163,12 +209,19 @@ def iter_corpus(
                     yield "aim", page["file"], page["url"], aim["licence"], s
     if only is None or "stack" in only:
         for entry in manifest["stack"]:
-            root = build_dir / "repos" / entry["name"]
-            for p in sorted(root.rglob("*")):
-                if p.suffix not in (".md", ".mdx") or not p.is_file() or ".git" in p.parts:
+            root = (build_dir / "repos" / entry["name"]).resolve()
+            files = []
+            for inc in entry["include"]:
+                files += sorted((root / inc).rglob("*"))
+            for p in files:
+                if p.suffix not in (".md", ".mdx") or p.is_symlink() or not p.is_file():
+                    continue
+                if not p.resolve().is_relative_to(root):
                     continue
                 rel = p.relative_to(root).as_posix()
-                if not any(rel.startswith(i.rstrip("/") + "/") for i in entry["include"]):
+                if ".git" in rel.split("/") or any(
+                    fnmatch(rel, x) or rel.startswith(x.rstrip("/") + "/") for x in entry["exclude"]
+                ):
                     continue
                 short = rel.removeprefix(entry["strip_prefix"])
                 for s in parse_file(p, p.suffix[1:]):

@@ -4,7 +4,10 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
+import re
 import shutil
+import stat
 import subprocess
 import time
 from pathlib import Path
@@ -12,7 +15,6 @@ from pathlib import Path
 import httpx
 
 USER_AGENT = "rtdp-docs-fetch"
-DEFAULT_BUILD_DIR = "_rag_build"
 
 
 class FetchError(RuntimeError):
@@ -21,7 +23,18 @@ class FetchError(RuntimeError):
 
 def load_manifest(path: Path | None = None) -> dict:
     path = path or Path(__file__).with_name("sources.json")
-    return json.loads(path.read_text(encoding="utf-8"))
+    m = json.loads(path.read_text(encoding="utf-8"))
+    for e in m["stack"]:
+        if not re.fullmatch(r"[0-9a-f]{40}", e["commit"]) or not re.fullmatch(
+            r"[\w.-]+", e["name"]
+        ):
+            raise FetchError(
+                f"bad manifest entry {e.get('name')!r}: need a 40-hex commit and a plain name"
+            )
+    for p in m["aim"]["pages"]:
+        if not re.fullmatch(r"[\w.-]+", p["file"]):
+            raise FetchError(f"bad AIM file name {p['file']!r}")
+    return m
 
 
 def sparse_patterns(entry: dict) -> list[str]:
@@ -47,12 +60,23 @@ def _head(dest: Path) -> str | None:
     return r.stdout.strip() if r.returncode == 0 else None
 
 
+def _writable_retry(func, path, _exc) -> None:
+    """rmtree onexc: git packs are read-only on Windows; chmod and retry."""
+    os.chmod(path, stat.S_IWRITE)
+    func(path)
+
+
 def fetch_repo(entry: dict, build_dir: Path, url: str | None = None) -> Path:
     dest = build_dir / "repos" / entry["name"]
     if dest.is_dir() and _head(dest) == entry["commit"]:
-        return dest  # idempotent: already at the pinned commit
+        # already at the pinned commit; the include/exclude set may still have changed
+        argv = git_commands(entry, url)[3]
+        r = subprocess.run(argv, cwd=dest, capture_output=True, text=True)
+        if r.returncode:
+            raise FetchError(f"{entry['name']}: sparse-checkout failed: {r.stderr.strip()}")
+        return dest
     if dest.exists():
-        shutil.rmtree(dest, ignore_errors=True)
+        shutil.rmtree(dest, onexc=_writable_retry)
     dest.mkdir(parents=True)
     for argv in git_commands(entry, url):
         r = subprocess.run(argv, cwd=dest, capture_output=True, text=True)
@@ -71,6 +95,13 @@ def _download(url: str) -> bytes:
     return r.content
 
 
+def _fetch_page(page: dict) -> bytes:
+    try:
+        return _download(page["url"])
+    except httpx.HTTPError as e:
+        raise FetchError(f"AIM page {page['file']}: download failed: {e}") from e
+
+
 def fetch_aim(aim: dict, build_dir: Path, delay: float = 0.5) -> list[Path]:
     out = []
     for page in aim["pages"]:
@@ -78,7 +109,7 @@ def fetch_aim(aim: dict, build_dir: Path, delay: float = 0.5) -> list[Path]:
         if dest.is_file() and hashlib.sha256(dest.read_bytes()).hexdigest() == page["sha256"]:
             out.append(dest)
             continue
-        data = _download(page["url"])
+        data = _fetch_page(page)
         got = hashlib.sha256(data).hexdigest()
         if got != page["sha256"]:
             raise FetchError(

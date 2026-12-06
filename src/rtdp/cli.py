@@ -314,17 +314,26 @@ def _docs_index(args: argparse.Namespace) -> int:
 
     from .agent.docs import default_root
     from .rag.parse import iter_corpus
-    from .rag.sources import fetch_aim, fetch_repo, load_manifest
+    from .rag.sources import FetchError, fetch_aim, fetch_repo, load_manifest
 
-    only = set(args.only.split(",")) if args.only else {"project", "aim", "stack"}
-    build, manifest = Path(args.build_dir), load_manifest()
-    if "stack" in only:
-        for entry in manifest["stack"]:
-            fetch_repo(entry, build)
-    if "aim" in only:
-        if not manifest["aim"]["pages"]:
-            print("aim: no pages pinned in sources.json; skipped", file=sys.stderr)
-        fetch_aim(manifest["aim"], build)
+    known = {"project", "aim", "stack"}
+    only = set(args.only.split(",")) if args.only else set(known)
+    if only - known:
+        print(f"unknown --only value(s): {', '.join(sorted(only - known))}", file=sys.stderr)
+        return 2
+    build = Path(args.build_dir)
+    try:
+        manifest = load_manifest()
+        if "stack" in only:
+            for entry in manifest["stack"]:
+                fetch_repo(entry, build)
+        if "aim" in only:
+            if not manifest["aim"]["pages"]:
+                print("aim: no pages pinned in sources.json; skipped", file=sys.stderr)
+            fetch_aim(manifest["aim"], build)
+    except FetchError as e:
+        print(f"fetch failed: {e}", file=sys.stderr)
+        return 1
     root = default_root()
     if root is None:
         only.discard("project")
@@ -428,11 +437,13 @@ def main(argv: list[str] | None = None) -> int:
         "--api-url", default=None, help="read API base URL (default: settings / local serve)"
     )
 
+    from .rag import DEFAULT_BUILD_DIR
+
     docs = sub.add_parser("docs-index", help="Docs corpus for the agent's docs search (Stage F)")
     docs_sub = docs.add_subparsers(dest="docs_command", required=True)
     fetch = docs_sub.add_parser("fetch", help="Fetch the pinned docs corpus and print counts")
     fetch.add_argument(
-        "--build-dir", default="_rag_build", help="fetch target (default _rag_build)"
+        "--build-dir", default=DEFAULT_BUILD_DIR, help=f"fetch target (default {DEFAULT_BUILD_DIR})"
     )
     fetch.add_argument("--only", default=None, help="comma list of project,aim,stack")
 

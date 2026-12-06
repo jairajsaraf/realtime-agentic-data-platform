@@ -105,3 +105,73 @@ def test_fetch_repo_local_and_idempotent(tmp_path):
     assert [(r[0], r[1], r[2], r[3], r[4].heading_path) for r in rows] == [
         ("stack/n", "docs/a.md", "https://e/a/", "MIT", "A")
     ]
+    # same commit, new exclude: the early-return path re-applies the sparse set
+    sources.fetch_repo(
+        {**entry, "exclude": ["docs/a.md"]}, tmp_path / "b", url="file:///nonexistent"
+    )
+    assert not (dest / "docs" / "a.md").exists()
+
+
+def test_md_anchor_stripped_and_trailing_hash_kept():
+    got = [
+        s.heading_path
+        for s in parse_md("# First Steps { #first-steps }\na\n## Using C#\nb\n## Q ##\nc")
+    ]
+    assert got == ["First Steps", "First Steps > Using C#", "First Steps > Q"]
+
+
+def test_md_front_matter_title_and_html_comments():
+    text = "---\ntitle: Window Functions\n---\n<!-- licence\nheader -->\nintro\n## Sub\nx"
+    got = {s.heading_path: s.text for s in parse_md(text)}
+    assert got == {"Window Functions": "intro", "Window Functions > Sub": "x"}
+
+
+def test_fence_needs_matching_char_and_length():
+    text = "# A\n````md\n```\n# no\n```\n````\n## B\nz\n~~~\n```\n# no2\n~~~\n"
+    paths = [s.heading_path for s in parse_md(text)]
+    assert paths == ["A", "A > B"]
+
+
+def test_mdx_comments_multiline_tags_exports_and_js_blocks():
+    text = (
+        '# T\n{/* a\nb */}\n<Card\n  title="x"\n>\ninner\n</Card>\n'
+        "export const a = {\n  b: 1,\n}\nafter\n"
+        ":::python\npy text\n:::\n\n:::js\njs text\n```js\n# nope\n```\n:::\n"
+    )
+    (s,) = parse_mdx(text)
+    assert s.heading_path == "T"
+    assert s.text.split() == ["inner", "after", "py", "text"]
+
+
+def test_html_br_in_heading_is_a_space():
+    secs = parse_html("<h2>Part 1<br>Title</h2><p>body</p>")
+    assert [s.heading_path for s in secs] == ["Part 1 Title"]
+
+
+def test_load_manifest_validates(tmp_path):
+    import json
+
+    bad = {"stack": [{"name": "../x", "commit": "abc"}], "aim": {"pages": []}}
+    f = tmp_path / "m.json"
+    f.write_text(json.dumps(bad))
+    with pytest.raises(sources.FetchError):
+        sources.load_manifest(f)
+    assert sources.load_manifest()["stack"]
+
+
+def test_iter_corpus_skips_excluded_and_symlinks(tmp_path):
+    root = tmp_path / "repos" / "n" / "docs"
+    (root / "old").mkdir(parents=True)
+    (root / "a.md").write_text("# A\nx")
+    (root / "old" / "b.md").write_text("# B\nx")
+    (root / "c-js.mdx").write_text("# C\nx")
+    try:
+        (root / "link.md").symlink_to(root / "a.md")
+    except OSError:
+        pass  # symlinks need privileges on Windows
+    entry = {
+        "name": "n", "include": ["docs"], "exclude": ["docs/old", "docs/*-js.mdx"],
+        "licence": "MIT", "strip_prefix": "docs/", "url_base": "u/", "url_suffix": "",
+    }  # fmt: skip
+    rows = list(iter_corpus(tmp_path, {"stack": [entry]}, tmp_path, {"stack"}))
+    assert [r[1] for r in rows] == ["docs/a.md"]

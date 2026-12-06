@@ -64,8 +64,8 @@ that say whether a change helps.
   goes through the existing no-op OpenTelemetry boundary and never carries the query text.
 - **Orchestration.** GitHub Actions runs the manual `rag-index` workflow (fetch, build, eval,
   promote, benchmark) in the `production` environment on `main` only. An Airflow DAG with the same
-  steps except the benchmark runs locally through Compose and is tested in CI; Airflow is never a package dependency and
-  does not run on the VM.
+  steps except the benchmark runs locally through Compose and is tested in CI; Airflow is never a
+  package dependency and does not run on the VM.
 - **CI.** Pinecone Local is end-of-life, so CI covers Pinecone with fakes. The `rag-services` job
   runs a real OpenSearch container with the security plugin off. CI never calls Pinecone, AWS or
   LangSmith.

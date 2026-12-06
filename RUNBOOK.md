@@ -260,7 +260,8 @@ coordinates/altitude, nulls, duplicate state keys) from the rows the API returns
 (one queried window, capped by the API row limit, over the snapshots queried) and says so.
 
 The agent also has a read-only `search_docs` tool. It uses hybrid retrieval when the `[rag]` extra,
-its keys and a promoted index version are set (section N), and keyword search over the shipped docs otherwise (section J).
+its keys and a promoted index version are set (section N), and keyword search over the shipped
+docs otherwise (section J).
 
 **Counting and ranking:** for "how many aircraft" and "highest/fastest" questions the agent calls
 `summarize_flights`, which pages through `GET /flights` on one pinned snapshot and computes the row
@@ -1482,10 +1483,8 @@ to its user. Give each user a long random password.
 Check the read user (expected results; not yet run against a live domain):
 
 ```powershell
-curl.exe -s -o NUL -w "%{http_code}
-" -u "rtdp_read:<password>" "https://<domain-endpoint>/rtdp-docs-*/_search"
-curl.exe -s -o NUL -w "%{http_code}
-" -u "rtdp_read:<password>" -X PUT "https://<domain-endpoint>/rtdp-docs-check"
+curl.exe -s -o NUL -w "%{http_code}\n" -u "rtdp_read:<password>" "https://<domain-endpoint>/rtdp-docs-*/_search"
+curl.exe -s -o NUL -w "%{http_code}\n" -u "rtdp_read:<password>" -X PUT "https://<domain-endpoint>/rtdp-docs-check"
 ```
 
 Success: `200` for the search and `403` for the index creation.

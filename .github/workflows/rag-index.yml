@@ -36,7 +36,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: .docs-build
-          key: rag-build-${{ hashFiles('src/rtdp/rag/sources.json') }}-${{ github.run_id }}
+          key: rag-build-${{ hashFiles('src/rtdp/rag/sources.json') }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
             rag-build-${{ hashFiles('src/rtdp/rag/sources.json') }}-
             rag-build-
@@ -54,7 +54,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: .docs-build
-          key: rag-build-${{ hashFiles('src/rtdp/rag/sources.json') }}-${{ github.run_id }}
+          key: rag-build-${{ hashFiles('src/rtdp/rag/sources.json') }}-${{ github.run_id }}-${{ github.run_attempt }}
       # Scores the candidate build (built, not yet active); the guard in promote reads this file.
       - name: Eval (uploads to LangSmith)
         env:
@@ -69,12 +69,10 @@ jobs:
           RTDP_DOCS_OPENSEARCH_AUTH: ${{ secrets.RTDP_DOCS_OPENSEARCH_AUTH }}
           RTDP_DOCS_OPENSEARCH_URL: ${{ vars.RTDP_DOCS_OPENSEARCH_URL }}
         run: uv run --no-sync rtdp docs-index promote --eval results/retrieval_eval.json
-      # Benchmarks the now-active index; it never gates promotion.
+      # Benchmarks the promoted version (the one the local corpus hashes to); it never gates promotion.
       - name: ANN benchmark
         env:
           RTDP_DOCS_PINECONE_API_KEY: ${{ secrets.RTDP_DOCS_PINECONE_API_KEY }}
-          RTDP_DOCS_OPENSEARCH_AUTH: ${{ secrets.RTDP_DOCS_OPENSEARCH_AUTH }}
-          RTDP_DOCS_OPENSEARCH_URL: ${{ vars.RTDP_DOCS_OPENSEARCH_URL }}
         run: uv run --no-sync python scripts/retrieval_bench.py --out results/retrieval_bench.json
       - name: Upload result JSONs
         if: always()

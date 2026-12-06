@@ -1563,7 +1563,7 @@ Success: JSON with `active`, `previous`, `versions`, and `counts` per version (`
 `opensearch` record counts, which should match).
 
 ```powershell
-uv run rtdp docs-index promote --eval results/retrieval_eval.json   # newest build by default; --version <v> for another
+uv run rtdp docs-index promote --eval results/retrieval_eval.json   # the version the eval scored by default; --version <v> for another
 uv run rtdp docs-index rollback
 ```
 
@@ -1582,7 +1582,21 @@ offered. If the index is gone, re-run `rag-index`: `build` recreates the index a
 cached embeddings (the `embedded=` count should be 0 if the Actions cache survived), and the run
 then evaluates and promotes that version again, because a new `_meta` has no active version.
 
-### 8. Local Airflow run (optional)
+GitHub evicts an Actions cache that has not been read for 7 days. After that, the next `rag-index`
+run embeds the whole corpus again: about 4M of the 5M monthly embedding tokens, so a second cold
+build in the same month would exceed the free quota. Run `rag-index` at least weekly, or accept one
+cold build a month.
+
+A build that fails after the upserts (for example during the OpenSearch bulk write, or while waiting
+for Pinecone to show all vectors) can leave a `v<version>` namespace or a `<prefix>-v<version>`
+index that `_meta` never lists. `status` does not show it and retention never deletes it. Compare
+the namespaces in the Pinecone console and the indexes in the OpenSearch domain with the
+`versions` in `status`, and delete any `v<version>` namespace or index that is not listed and is not
+the active version.
+
+### 8. Local Airflow run (optional; not yet run)
+
+This section has not been run end to end. CI exercises the DAG with stubs only.
 
 `orchestration/airflow/docker-compose.yaml` runs the `docs_index` DAG (fetch, build, eval, promote;
 manual trigger only) on a local Airflow. It is for local use only and never runs on the VM. The DAG

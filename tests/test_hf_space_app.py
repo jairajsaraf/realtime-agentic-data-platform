@@ -275,7 +275,7 @@ def test_requirements_pin_pyiceberg_to_the_lock_and_keep_the_commit_placeholder(
     ]
     assert lines == [
         f"pyiceberg=={_locked_version('pyiceberg')}",
-        "rtdp[agent,otel] @ git+https://github.com/jairajsaraf/realtime-agentic-data-platform"
+        "rtdp[agent,otel,rag] @ git+https://github.com/jairajsaraf/realtime-agentic-data-platform"
         "@__RTDP_COMMIT_SHA__",
     ]
 

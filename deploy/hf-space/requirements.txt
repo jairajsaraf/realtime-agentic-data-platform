@@ -5,4 +5,4 @@
 # The deploy job replaces the commit placeholder with the commit it deploys; a literal placeholder
 # fails the build on purpose.
 pyiceberg==0.11.1
-rtdp[agent,otel] @ git+https://github.com/jairajsaraf/realtime-agentic-data-platform@__RTDP_COMMIT_SHA__
+rtdp[agent,otel,rag] @ git+https://github.com/jairajsaraf/realtime-agentic-data-platform@__RTDP_COMMIT_SHA__

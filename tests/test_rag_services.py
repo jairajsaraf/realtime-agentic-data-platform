@@ -105,3 +105,54 @@ def test_eval_runner_fts5_and_bm25_write_json(stores, tmp_path):
     doc = json.loads(out.read_text())
     assert code == 0 and set(doc["methods"]) == {"fts5", "bm25"}
     assert doc["methods"]["bm25"]["recall@5"]["point"] == 1.0
+
+
+def test_build_twice_second_build_embeds_nothing(tmp_path, monkeypatch):
+    """Real OpenSearch, fake Pinecone index and embedder (Pinecone Local is end-of-life)."""
+    from types import SimpleNamespace
+
+    pytest.importorskip("langchain_text_splitters")
+    from rtdp.rag import build as rb
+    from rtdp.rag.parse import Section
+
+    class FakePine:
+        def __init__(self):
+            self.ns = {}
+
+        def upsert(self, vectors, namespace):
+            self.ns.setdefault(namespace, {}).update({v["id"]: v for v in vectors})
+
+        def fetch(self, ids, namespace):
+            got = {
+                i: SimpleNamespace(metadata=self.ns[namespace][i]["metadata"])
+                for i in ids
+                if i in self.ns.get(namespace, {})
+            }
+            return SimpleNamespace(vectors=got)
+
+        def describe_index_stats(self):
+            return SimpleNamespace(
+                namespaces={k: {"vector_count": len(v)} for k, v in self.ns.items()}
+            )
+
+    calls = []
+
+    def embed(texts):
+        calls.extend(texts)
+        return [[1.0, 0.0, 0.0, 0.0] for _ in texts]
+
+    rows = [
+        ("project", f"{n}.md", f"u/{n}", "lic", Section(n, f"text about {n} and snapshots"))
+        for n in ("a", "b", "c")
+    ]
+    monkeypatch.setattr(rb, "iter_corpus", lambda *a, **k: iter(rows))
+    s = Stores(FakePine(), OpenSearch(hosts=[URL], use_ssl=False), PREFIX, embed)
+    r1 = rb.build(s, tmp_path, {}, tmp_path)
+    try:
+        assert (r1.built, r1.embedded, r1.chunks) == (True, 3, 3)
+        assert s.os_count(r1.version) == 3
+        r2 = rb.build(s, tmp_path, {}, tmp_path)
+        assert (r2.built, r2.embedded, r2.version) == (False, 0, r1.version)
+        assert len(calls) == 3  # the second build embedded nothing
+    finally:
+        s.drop_os(r1.version)

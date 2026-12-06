@@ -136,6 +136,86 @@ jobs:
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
 
+  # Whole suite with the rag, agent and otel extras, so the Stage F tests run (fakes only; the
+  # OpenSearch-container tests are the separate rag-services job).
+  rag-extra:
+    name: rag ([rag] extra)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          version: "0.11.21"
+      - name: Install Python 3.12
+        run: uv python install 3.12
+      - name: Sync dependencies (rag, agent, otel extras)
+        run: uv sync --frozen --extra rag --extra agent --extra otel
+      - name: Tests (rag, agent and otel extras)
+        run: uv run --no-sync -- pytest -m "not localstack and not rag_services" -q
+
+  # Real OpenSearch (security plugin off, plain http). Pinecone Local is end-of-life, so the
+  # build test uses a fake Pinecone index and embedder against the real OpenSearch container.
+  rag-services:
+    name: rag (OpenSearch container)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    services:
+      opensearch:
+        image: opensearchproject/opensearch:3.10.1
+        ports:
+          - 9200:9200
+        env:
+          discovery.type: single-node
+          DISABLE_SECURITY_PLUGIN: "true"
+          OPENSEARCH_JAVA_OPTS: -Xms512m -Xmx512m
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          version: "0.11.21"
+      - name: Install Python 3.12
+        run: uv python install 3.12
+      - name: Sync dependencies (rag, agent, otel extras)
+        run: uv sync --frozen --extra rag --extra agent --extra otel
+      - name: Wait for OpenSearch
+        run: |
+          for i in $(seq 1 60); do
+            curl -sf http://localhost:9200 >/dev/null && exit 0
+            sleep 2
+          done
+          echo "OpenSearch did not come up" >&2
+          exit 1
+      - name: OpenSearch tests (index lifecycle, build twice re-embeds 0, fts5+bm25 eval)
+        env:
+          RTDP_TEST_OPENSEARCH_URL: http://localhost:9200
+        run: uv run --no-sync -- pytest -m rag_services -q
+
+  # Airflow installs alone, in its own venv with its constraints file; it never enters
+  # pyproject.toml or uv.lock. The DAG only shells out, so rtdp is not installed here and
+  # the repo's conftest (which imports rtdp) is skipped.
+  airflow-dag:
+    name: airflow DAG
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          version: "0.11.21"
+      - name: Install Airflow with its constraints file
+        run: |
+          uv venv .airflow-venv --python 3.12
+          uv pip install --python .airflow-venv/bin/python "apache-airflow==3.4.0" pytest \
+            --constraint "https://raw.githubusercontent.com/apache/airflow/constraints-3.4.0/constraints-3.12.txt"
+      - name: DAG import, task order, dag.test() with stub commands
+        run: .airflow-venv/bin/python -m pytest tests/test_airflow_dag.py --noconftest -o addopts="" -q
 
   integration-localstack:
     name: integration tests (LocalStack S3)
@@ -297,7 +377,7 @@ jobs:
     name: deploy (Hugging Face Space)
     runs-on: ubuntu-latest
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [test, agent-extra, telemetry-otel, frontend, integration-localstack, docker-smoke]
+    needs: [test, agent-extra, rag-extra, telemetry-otel, frontend, integration-localstack, docker-smoke]
     permissions:
       contents: read
     environment: production
@@ -319,7 +399,7 @@ jobs:
     name: deploy (VPS)
     runs-on: ubuntu-latest
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [test, agent-extra, telemetry-otel, frontend, integration-localstack, docker-smoke]
+    needs: [test, agent-extra, rag-extra, telemetry-otel, frontend, integration-localstack, docker-smoke]
     permissions:
       contents: read
     environment: production

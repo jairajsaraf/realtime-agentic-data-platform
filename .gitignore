@@ -44,3 +44,6 @@ results/*
 !results/opensky_live_run.json
 !results/metrics.json
 _rag_build/
+
+# Airflow local Compose secrets
+orchestration/airflow/.env

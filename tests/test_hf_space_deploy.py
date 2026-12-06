@@ -176,7 +176,8 @@ def test_deploy_space_is_gated_and_uses_no_third_party_action():
     assert "if: github.event_name == 'push' && github.ref == 'refs/heads/main'" in block
     assert "environment: production" in block
     assert (
-        "needs: [test, agent-extra, telemetry-otel, frontend, integration-localstack, docker-smoke]"
+        "needs: [test, agent-extra, rag-extra, telemetry-otel, frontend, "
+        "integration-localstack, docker-smoke]"
     ) in block
     assert re.findall(r"uses: (\S+)", block) == ["actions/checkout@v4"]
     assert "secrets.HF_TOKEN" in block and "vars.HF_SPACE_ID" in block

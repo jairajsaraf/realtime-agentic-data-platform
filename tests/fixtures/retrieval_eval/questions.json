@@ -1,0 +1,1402 @@
+{
+ "version": 1,
+ "questions": [
+  {
+   "id": "q001",
+   "question": "What does the as_of_snapshot_id parameter do on the read endpoints?",
+   "source": "project",
+   "tag": "identifier",
+   "gold": [
+    {
+     "source": "project",
+     "path": "README.md",
+     "heading_path": "Real-time agentic data platform > What is in it > Read API"
+    },
+    {
+     "source": "project",
+     "path": "RUNBOOK.md",
+     "heading_path": "Runbook — fresh clone (Windows PowerShell) > D. Serving layer (Stage 2A — read-only API)"
+    },
+    {
+     "source": "project",
+     "path": "RUNBOOK.md",
+     "heading_path": "Runbook — fresh clone (Windows PowerShell) > Known limitations > Stage 2A — read-only serving layer > Endpoints"
+    }
+   ]
+  },
+  {
+   "id": "q002",
+   "question": "Why does installing the newest pyiceberg without the lockfile break the first partitioned write?",
+   "source": "project",
+   "tag": "paraphrase",
+   "gold": [
+    {
+     "source": "project",
+     "path": "README.md",
+     "heading_path": "Real-time agentic data platform > Limitations"
+    },
+    {
+     "source": "project",
+     "path": "docs/adr/0001-pyiceberg-duckdb-sqlite-no-jvm.md",
+     "heading_path": "1. pyiceberg, DuckDB, and a SQLite catalog, with no JVM > Consequences"
+    }
+   ]
+  },
+  {
+   "id": "q003",
+   "question": "What does the publish-image CI job do, and on which branch does it run?",
+   "source": "project",
+   "tag": "identifier",
+   "gold": [
+    {
+     "source": "project",
+     "path": "README.md",
+     "heading_path": "Real-time agentic data platform > CI/CD"
+    },
+    {
+     "source": "project",
+     "path": "RUNBOOK.md",
+     "heading_path": "Runbook — fresh clone (Windows PowerShell) > H. Stage E — containerized single-host topology & observability (ops-only) > 5. CI/CD (validate -> publish -> gated deploy)"
+    },
+    {
+     "source": "project",
+     "path": "deploy/README.md",
+     "heading_path": "Deploy assets — single-host topology > CI/CD"
+    }
+   ]
+  },
+  {
+   "id": "q004",
+   "question": "How long can a demo conversation sit unused before the server forgets it?",
+   "source": "project",
+   "tag": "paraphrase",
+   "gold": [
+    {
+     "source": "project",
+     "path": "RUNBOOK.md",
+     "heading_path": "Runbook — fresh clone (Windows PowerShell) > J. Hugging Face Space (synthetic by default, optional live OpenSky) > Conversation memory, the approval step, and docs search"
+    },
+    {
+     "source": "project",
+     "path": "docs/adr/0006-gated-map-refresh-and-docs-search.md",
+     "heading_path": "6. Gated map refresh and docs search in the demo agent > Decision"
+    },
+    {
+     "source": "project",
+     "path": "README.md",
+     "heading_path": "Real-time agentic data platform > What is in it > Demo"
+    },
+    {
+     "source": "project",
+     "path": "deploy/hf-space/README.md",
+     "heading_path": "Aviation workspace backend"
+    }
+   ]
+  },
+  {
+   "id": "q005",
+   "question": "After I tore down and restarted the local S3 emulator, the next ingest fails with a missing-file error. What went wrong and how do I fix it?",
+   "source": "project",
+   "tag": "paraphrase",
+   "gold": [
+    {
+     "source": "project",
+     "path": "RUNBOOK.md",
+     "heading_path": "Runbook — fresh clone (Windows PowerShell) > Known limitations"
+    }
+   ]
+  },
+  {
+   "id": "q006",
+   "question": "What does rtdp maintain expire-snapshots do, and does it compact data files?",
+   "source": "project",
+   "tag": "identifier",
+   "gold": [
+    {
+     "source": "project",
+     "path": "RUNBOOK.md",
+     "heading_path": "Runbook — fresh clone (Windows PowerShell) > Known limitations > Stage 2B — incremental micro-batch ingestion > Snapshot maintenance (metadata-only)"
+    },
+    {
+     "source": "project",
+     "path": "RUNBOOK.md",
+     "heading_path": "Runbook — fresh clone (Windows PowerShell) > E. Incremental micro-batch ingestion (Stage 2B — near-real-time, not true streaming)"
+    },
+    {
+     "source": "project",
+     "path": "RUNBOOK.md",
+     "heading_path": "Runbook — fresh clone (Windows PowerShell) > Known limitations"
+    }
+   ]
+  },
+  {
+   "id": "q007",
+   "question": "What does RTDP_MINIO_DATA_PATH select when it is left unset?",
+   "source": "project",
+   "tag": "identifier",
+   "gold": [
+    {
+     "source": "project",
+     "path": "deploy/README.md",
+     "heading_path": "Deploy assets — single-host topology > S3-compatible backend (self-hosted MinIO via the `aws` backend) > MinIO object-data location (`RTDP_MINIO_DATA_PATH`)"
+    }
+   ]
+  },
+  {
+   "id": "q008",
+   "question": "What must be true of the host's checkout before the gated deploy is allowed to proceed?",
+   "source": "project",
+   "tag": "paraphrase",
+   "gold": [
+    {
+     "source": "project",
+     "path": "deploy/README.md",
+     "heading_path": "Deploy assets — single-host topology > Portable VM path (host retired) > Checkout alignment (host must match the approved commit)"
+    }
+   ]
+  },
+  {
+   "id": "q009",
+   "question": "Why is the API bound to the loopback address on the public host instead of relying on the firewall?",
+   "source": "project",
+   "tag": "paraphrase",
+   "gold": [
+    {
+     "source": "project",
+     "path": "deploy/README.md",
+     "heading_path": "Deploy assets — single-host topology > Edge / TLS (profile `edge`)"
+    },
+    {
+     "source": "project",
+     "path": "RUNBOOK.md",
+     "heading_path": "Runbook — fresh clone (Windows PowerShell) > Known limitations > Stage E — productionization & observability > Edge, TLS & single-host go-live"
+    }
+   ]
+  },
+  {
+   "id": "q010",
+   "question": "What query does the p95 latency monitor in monitors.json use?",
+   "source": "project",
+   "tag": "identifier",
+   "gold": [
+    {
+     "source": "project",
+     "path": "deploy/observability/README.md",
+     "heading_path": "Observability assets (E6.3) > The three monitors (`monitors.json`)"
+    }
+   ]
+  },
+  {
+   "id": "q011",
+   "question": "Where does the monitor import loop store the returned monitor IDs by default, and how can I change that?",
+   "source": "project",
+   "tag": "identifier",
+   "gold": [
+    {
+     "source": "project",
+     "path": "deploy/observability/README.md",
+     "heading_path": "Observability assets (E6.3) > Monitor validation + import runbook (manual — run by you; never in CI) > 3. Import and record IDs — one `POST` per monitor (single loop)"
+    },
+    {
+     "source": "project",
+     "path": "deploy/observability/README.md",
+     "heading_path": "Observability assets (E6.3) > Monitor validation + import runbook (manual — run by you; never in CI) > 4. The operator record of returned IDs"
+    }
+   ]
+  },
+  {
+   "id": "q012",
+   "question": "Is the Datadog monitoring for this project running anywhere right now?",
+   "source": "project",
+   "tag": "paraphrase",
+   "gold": [
+    {
+     "source": "project",
+     "path": "deploy/observability/README.md",
+     "heading_path": "Observability assets (E6.3) > Retired-host assets"
+    },
+    {
+     "source": "project",
+     "path": "RUNBOOK.md",
+     "heading_path": "Runbook — fresh clone (Windows PowerShell) > Stage E6 — single-host go-live > Security notes"
+    },
+    {
+     "source": "project",
+     "path": "RUNBOOK.md",
+     "heading_path": "Runbook — fresh clone (Windows PowerShell) > Known limitations > Stage E — productionization & observability > Telemetry boundary (no-op by default)"
+    }
+   ]
+  },
+  {
+   "id": "q013",
+   "question": "What default interval does live mode use to poll OpenSky, and which variable changes it?",
+   "source": "project",
+   "tag": "identifier",
+   "gold": [
+    {
+     "source": "project",
+     "path": "deploy/hf-space/README.md",
+     "heading_path": "Aviation workspace backend > Live mode (opt-in)"
+    },
+    {
+     "source": "project",
+     "path": "RUNBOOK.md",
+     "heading_path": "Runbook — fresh clone (Windows PowerShell) > J. Hugging Face Space (synthetic by default, optional live OpenSky)"
+    }
+   ]
+  },
+  {
+   "id": "q014",
+   "question": "How many synthetic aircraft and observations does the demo start with?",
+   "source": "project",
+   "tag": "paraphrase",
+   "gold": [
+    {
+     "source": "project",
+     "path": "deploy/hf-space/README.md",
+     "heading_path": "Aviation workspace backend"
+    },
+    {
+     "source": "project",
+     "path": "RUNBOOK.md",
+     "heading_path": "Runbook — fresh clone (Windows PowerShell) > L. Aviation workspace"
+    }
+   ]
+  },
+  {
+   "id": "q015",
+   "question": "Why did the project pick a SQLite-backed catalog, and what could replace it later?",
+   "source": "project",
+   "tag": "paraphrase",
+   "gold": [
+    {
+     "source": "project",
+     "path": "docs/adr/0001-pyiceberg-duckdb-sqlite-no-jvm.md",
+     "heading_path": "1. pyiceberg, DuckDB, and a SQLite catalog, with no JVM > Decision"
+    }
+   ]
+  },
+  {
+   "id": "q016",
+   "question": "How is it enforced that the agent and the MCP server never import the query layer?",
+   "source": "project",
+   "tag": "paraphrase",
+   "gold": [
+    {
+     "source": "project",
+     "path": "docs/adr/0002-agent-and-mcp-are-http-clients-of-the-read-api.md",
+     "heading_path": "2. The agent and the MCP server are HTTP clients of the read API > Decision"
+    },
+    {
+     "source": "project",
+     "path": "RUNBOOK.md",
+     "heading_path": "Runbook — fresh clone (Windows PowerShell) > Known limitations > Optional add-on — MCP server over the read API"
+    }
+   ]
+  },
+  {
+   "id": "q017",
+   "question": "Why does the agent add its own hook alongside ModelCallLimitMiddleware instead of using the built-in limits alone?",
+   "source": "project",
+   "tag": "identifier",
+   "gold": [
+    {
+     "source": "project",
+     "path": "docs/adr/0003-langchain-create-agent.md",
+     "heading_path": "3. LangChain `create_agent` with deterministic provenance and budgets > Decision"
+    }
+   ]
+  },
+  {
+   "id": "q018",
+   "question": "What costs came with moving the agent loop onto LangChain?",
+   "source": "project",
+   "tag": "paraphrase",
+   "gold": [
+    {
+     "source": "project",
+     "path": "docs/adr/0003-langchain-create-agent.md",
+     "heading_path": "3. LangChain `create_agent` with deterministic provenance and budgets > Consequences"
+    }
+   ]
+  },
+  {
+   "id": "q019",
+   "question": "How does the Hugging Face Space keep its pyiceberg version in step with the lockfile?",
+   "source": "project",
+   "tag": "paraphrase",
+   "gold": [
+    {
+     "source": "project",
+     "path": "docs/adr/0004-microbatch-and-synthetic-demo-on-hf-spaces.md",
+     "heading_path": "4. Micro-batch ingestion and a synthetic-only demo on Hugging Face Spaces > Decision"
+    }
+   ]
+  },
+  {
+   "id": "q020",
+   "question": "What request limit does the Vercel WAF rule apply to /api/ask?",
+   "source": "project",
+   "tag": "identifier",
+   "gold": [
+    {
+     "source": "project",
+     "path": "docs/adr/0005-live-demo-vercel-frontend-and-vm-backend.md",
+     "heading_path": "5. Live demo: a Vercel frontend and a single-VM backend with live OpenSky data > Decision"
+    },
+    {
+     "source": "project",
+     "path": "README.md",
+     "heading_path": "Real-time agentic data platform > What is in it > Demo"
+    },
+    {
+     "source": "project",
+     "path": "RUNBOOK.md",
+     "heading_path": "Runbook — fresh clone (Windows PowerShell) > L. Aviation workspace > Frontend (`frontend/`)"
+    }
+   ]
+  },
+  {
+   "id": "q021",
+   "question": "What did the agent gain after Claude Haiku refused wide row dumps and miscounted raw rows on live data?",
+   "source": "project",
+   "tag": "paraphrase",
+   "gold": [
+    {
+     "source": "project",
+     "path": "docs/adr/0005-live-demo-vercel-frontend-and-vm-backend.md",
+     "heading_path": "5. Live demo: a Vercel frontend and a single-VM backend with live OpenSky data > Consequences"
+    }
+   ]
+  },
+  {
+   "id": "q022",
+   "question": "Can the demo agent change table data when it refreshes the map?",
+   "source": "project",
+   "tag": "paraphrase",
+   "gold": [
+    {
+     "source": "project",
+     "path": "docs/adr/0006-gated-map-refresh-and-docs-search.md",
+     "heading_path": "6. Gated map refresh and docs search in the demo agent > Consequences"
+    }
+   ]
+  },
+  {
+   "id": "q023",
+   "question": "Which LangChain middleware pauses the run so a person can approve the refresh_map proposal?",
+   "source": "project",
+   "tag": "identifier",
+   "gold": [
+    {
+     "source": "project",
+     "path": "docs/adr/0006-gated-map-refresh-and-docs-search.md",
+     "heading_path": "6. Gated map refresh and docs search in the demo agent > Decision"
+    },
+    {
+     "source": "project",
+     "path": "README.md",
+     "heading_path": "Real-time agentic data platform > What is in it > Demo"
+    }
+   ]
+  },
+  {
+   "id": "q024",
+   "question": "How do I schedule rtdp ingestion with Dagster?",
+   "source": "project",
+   "tag": "unanswerable",
+   "gold": []
+  },
+  {
+   "id": "q025",
+   "question": "Which Firebase project settings does the frontend need?",
+   "source": "project",
+   "tag": "unanswerable",
+   "gold": []
+  },
+  {
+   "id": "q026",
+   "question": "What is the upper altitude limit of Class A airspace, and what flight rules apply there?",
+   "source": "aim",
+   "tag": "paraphrase",
+   "gold": [
+    {
+     "source": "aim",
+     "path": "chap3_section_2.html",
+     "heading_path": "Chapter 3. Airspace > Section 2. Controlled Airspace > 3-2-2. Class A Airspace"
+    }
+   ]
+  },
+  {
+   "id": "q027",
+   "question": "What does squawking transponder code 7700 do?",
+   "source": "aim",
+   "tag": "identifier",
+   "gold": [
+    {
+     "source": "aim",
+     "path": "chap6_section_2.html",
+     "heading_path": "Chapter 6. Emergency Procedures > Section 2. Emergency Services Available to Pilots > 6-2-2. Transponder Emergency Operation"
+    },
+    {
+     "source": "aim",
+     "path": "chap6_section_3.html",
+     "heading_path": "Chapter 6. Emergency Procedures > Section 3. Distress and Urgency Procedures > 6-3-2. Obtaining Emergency Assistance"
+    }
+   ]
+  },
+  {
+   "id": "q028",
+   "question": "What is transponder code 7600 used for?",
+   "source": "aim",
+   "tag": "identifier",
+   "gold": [
+    {
+     "source": "aim",
+     "path": "chap6_section_4.html",
+     "heading_path": "Chapter 6. Emergency Procedures > Section 4. Two‐way Radio Communications Failure > 6-4-2. Transponder Operation During Two‐way Communications Failure"
+    }
+   ]
+  },
+  {
+   "id": "q029",
+   "question": "What ceiling and visibility ranges define marginal VFR?",
+   "source": "aim",
+   "tag": "paraphrase",
+   "gold": [
+    {
+     "source": "aim",
+     "path": "chap7_section_1.html",
+     "heading_path": "Chapter 7. Safety of Flight > Section 1. Meteorology > 7-1-7. Categorical Ceiling and Visibility Conditions"
+    }
+   ]
+  },
+  {
+   "id": "q030",
+   "question": "How do I check a VOR receiver on the ground with a test facility, and what should the omni-bearing selector read?",
+   "source": "aim",
+   "tag": "paraphrase",
+   "gold": [
+    {
+     "source": "aim",
+     "path": "chap1_section_1.html",
+     "heading_path": "Chapter 1. Air Navigation > Section 1. Navigation Aids > 1-1-4. VOR Receiver Check"
+    }
+   ]
+  },
+  {
+   "id": "q031",
+   "question": "How should a pilot say flight level 190 on the radio?",
+   "source": "aim",
+   "tag": "paraphrase",
+   "gold": [
+    {
+     "source": "aim",
+     "path": "chap4_section_2.html",
+     "heading_path": "Chapter 4. Air Traffic Control > Section 2. Radio Communications Phraseology and Techniques > 4-2-9. Altitudes and Flight Levels"
+    }
+   ]
+  },
+  {
+   "id": "q032",
+   "question": "On what frequencies do emergency locator transmitters operate?",
+   "source": "aim",
+   "tag": "paraphrase",
+   "gold": [
+    {
+     "source": "aim",
+     "path": "chap6_section_2.html",
+     "heading_path": "Chapter 6. Emergency Procedures > Section 2. Emergency Services Available to Pilots > 6-2-4. Emergency Locator Transmitter (ELT)"
+    }
+   ]
+  },
+  {
+   "id": "q033",
+   "question": "How many miles of separation does ATC apply to a heavy aircraft following a super?",
+   "source": "aim",
+   "tag": "paraphrase",
+   "gold": [
+    {
+     "source": "aim",
+     "path": "chap7_section_4.html",
+     "heading_path": "Chapter 7. Safety of Flight > Section 4. Wake Turbulence > 7-4-9. Air Traffic Wake Turbulence Separations"
+    }
+   ]
+  },
+  {
+   "id": "q034",
+   "question": "Which kinds of bird strikes are the most serious for pilots?",
+   "source": "aim",
+   "tag": "paraphrase",
+   "gold": [
+    {
+     "source": "aim",
+     "path": "chap7_section_5.html",
+     "heading_path": "Chapter 7. Safety of Flight > Section 5. Bird Hazards and Flight Over National Refuges, Parks, and Forests > 7-5-2. Reducing Bird Strike Risks"
+    }
+   ]
+  },
+  {
+   "id": "q035",
+   "question": "What colors do the beams of outdoor laser light shows typically appear?",
+   "source": "aim",
+   "tag": "paraphrase",
+   "gold": [
+    {
+     "source": "aim",
+     "path": "chap7_section_6.html",
+     "heading_path": "Chapter 7. Safety of Flight > Section 6. Potential Flight Hazards > 7-6-13. Light Amplification by Stimulated Emission of Radiation (Laser) Operations and Reporting Illumination of Aircraft"
+    }
+   ]
+  },
+  {
+   "id": "q036",
+   "question": "What should a pilot do upon noticing that GPS signals seem degraded?",
+   "source": "aim",
+   "tag": "paraphrase",
+   "gold": [
+    {
+     "source": "aim",
+     "path": "chap1_section_2.html",
+     "heading_path": "Chapter 1. Air Navigation > Section 2. Performance-Based Navigation (PBN) and Area Navigation (RNAV) > 1-2-4. Recognizing, Mitigating, and Adapting to GPS Jamming and/or Spoofing"
+    }
+   ]
+  },
+  {
+   "id": "q037",
+   "question": "How far from the airport is an arrival ATIS broadcast normally protected?",
+   "source": "aim",
+   "tag": "paraphrase",
+   "gold": [
+    {
+     "source": "aim",
+     "path": "chap4_section_1.html",
+     "heading_path": "Chapter 4. Air Traffic Control > Section 1. Services Available to Pilots > 4-1-13. Automatic Terminal Information Service (ATIS)"
+    }
+   ]
+  },
+  {
+   "id": "q038",
+   "question": "At what height above the ground should a propeller-driven aircraft enter the traffic pattern?",
+   "source": "aim",
+   "tag": "paraphrase",
+   "gold": [
+    {
+     "source": "aim",
+     "path": "chap4_section_3.html",
+     "heading_path": "Chapter 4. Air Traffic Control > Section 3. Airport Operations > 4-3-3. Traffic Patterns"
+    }
+   ]
+  },
+  {
+   "id": "q039",
+   "question": "What flight visibility does a special VFR clearance require in a surface area for aircraft other than helicopters?",
+   "source": "aim",
+   "tag": "paraphrase",
+   "gold": [
+    {
+     "source": "aim",
+     "path": "chap4_section_4.html",
+     "heading_path": "Chapter 4. Air Traffic Control > Section 4. ATC Clearances and Aircraft Separation > 4-4-6. Special VFR Clearances"
+    }
+   ]
+  },
+  {
+   "id": "q040",
+   "question": "How long after the estimated arrival time does search and rescue start if a VFR flight plan is never closed?",
+   "source": "aim",
+   "tag": "paraphrase",
+   "gold": [
+    {
+     "source": "aim",
+     "path": "chap5_section_1.html",
+     "heading_path": "Chapter 5. Air Traffic Procedures > Section 1. Preflight > 5-1-14. Closing VFR/DVFR Flight Plans"
+    }
+   ]
+  },
+  {
+   "id": "q041",
+   "question": "What visibility and cloud clearance does basic VFR require in Class C airspace?",
+   "source": "aim",
+   "tag": "paraphrase",
+   "gold": [
+    {
+     "source": "aim",
+     "path": "chap3_section_1.html",
+     "heading_path": "Chapter 3. Airspace > Section 1. General > 3-1-4. Basic VFR Weather Minimums"
+    }
+   ]
+  },
+  {
+   "id": "q042",
+   "question": "Which two frequencies does ADS-B use?",
+   "source": "aim",
+   "tag": "identifier",
+   "gold": [
+    {
+     "source": "aim",
+     "path": "chap4_section_5.html",
+     "heading_path": "Chapter 4. Air Traffic Control > Section 5. Surveillance Systems > 4-5-7. Automatic Dependent Surveillance-Broadcast (ADS-B) Services"
+    }
+   ]
+  },
+  {
+   "id": "q043",
+   "question": "What is ADS-R for?",
+   "source": "aim",
+   "tag": "identifier",
+   "gold": [
+    {
+     "source": "aim",
+     "path": "chap4_section_5.html",
+     "heading_path": "Chapter 4. Air Traffic Control > Section 5. Surveillance Systems > 4-5-10. Automatic Dependent Surveillance-Rebroadcast (ADS-R)"
+    }
+   ]
+  },
+  {
+   "id": "q044",
+   "question": "Which data link carries FIS-B weather and aeronautical information to the cockpit?",
+   "source": "aim",
+   "tag": "identifier",
+   "gold": [
+    {
+     "source": "aim",
+     "path": "chap4_section_5.html",
+     "heading_path": "Chapter 4. Air Traffic Control > Section 5. Surveillance Systems > 4-5-9. Flight Information Service- Broadcast (FIS-B)"
+    },
+    {
+     "source": "aim",
+     "path": "chap7_section_1.html",
+     "heading_path": "Chapter 7. Safety of Flight > Section 1. Meteorology > 7-1-9. Flight Information Services (FIS)"
+    }
+   ]
+  },
+  {
+   "id": "q045",
+   "question": "During the day, how does an intercepting aircraft signal me to follow it?",
+   "source": "aim",
+   "tag": "paraphrase",
+   "gold": [
+    {
+     "source": "aim",
+     "path": "chap5_section_6.html",
+     "heading_path": "Chapter 5. Air Traffic Procedures > Section 6. National Security and Interception Procedures > 5-6-14. Interception Signals"
+    }
+   ]
+  },
+  {
+   "id": "q046",
+   "question": "Under which regulation part must a small drone be registered, and which part applies to 55 pounds or more?",
+   "source": "aim",
+   "tag": "paraphrase",
+   "gold": [
+    {
+     "source": "aim",
+     "path": "chap11_section_2.html",
+     "heading_path": "Chapter 11. Unmanned Aircraft Systems (UAS) > Section 2. Small Unmanned Aircraft System (sUAS) > 11-2-2. Registration Requirements"
+    }
+   ]
+  },
+  {
+   "id": "q047",
+   "question": "What is remote identification of UAS under 14 CFR part 89?",
+   "source": "aim",
+   "tag": "identifier",
+   "gold": [
+    {
+     "source": "aim",
+     "path": "chap11_section_4.html",
+     "heading_path": "Chapter 11. Unmanned Aircraft Systems (UAS) > Section 4. Airspace Access for UAS > 11-4-4. 14 CFR part 89 Remote Identification and FAA-Recognized Identification Areas (FRIAs)"
+    }
+   ]
+  },
+  {
+   "id": "q048",
+   "question": "What do red airport signs with white lettering indicate?",
+   "source": "aim",
+   "tag": "paraphrase",
+   "gold": [
+    {
+     "source": "aim",
+     "path": "chap2_section_3.html",
+     "heading_path": "Chapter 2. Aeronautical Lighting and Other Airport Visual Aids > Section 3. Airport Marking Aids and Signs > 2-3-8. Mandatory Instruction Signs"
+    }
+   ]
+  },
+  {
+   "id": "q049",
+   "question": "What are the three main factors in a successful ditching, in order of importance?",
+   "source": "aim",
+   "tag": "paraphrase",
+   "gold": [
+    {
+     "source": "aim",
+     "path": "chap6_section_3.html",
+     "heading_path": "Chapter 6. Emergency Procedures > Section 3. Distress and Urgency Procedures > 6-3-3. Ditching Procedures"
+    }
+   ]
+  },
+  {
+   "id": "q050",
+   "question": "Does a TCAS I warning come with a recommended avoidance maneuver?",
+   "source": "aim",
+   "tag": "paraphrase",
+   "gold": [
+    {
+     "source": "aim",
+     "path": "chap4_section_4.html",
+     "heading_path": "Chapter 4. Air Traffic Control > Section 4. ATC Clearances and Aircraft Separation > 4-4-16. Traffic Alert and Collision Avoidance System (TCAS I & II)"
+    }
+   ]
+  },
+  {
+   "id": "q051",
+   "question": "Which CFR section sets the flight plan requirements for operating in an ADIZ?",
+   "source": "aim",
+   "tag": "identifier",
+   "gold": [
+    {
+     "source": "aim",
+     "path": "chap5_section_6.html",
+     "heading_path": "Chapter 5. Air Traffic Procedures > Section 6. National Security and Interception Procedures > 5-6-4. ADIZ Requirements"
+    }
+   ]
+  },
+  {
+   "id": "q052",
+   "question": "What sensing technology do new-generation runway visual range systems use?",
+   "source": "aim",
+   "tag": "paraphrase",
+   "gold": [
+    {
+     "source": "aim",
+     "path": "chap7_section_1.html",
+     "heading_path": "Chapter 7. Safety of Flight > Section 1. Meteorology > 7-1-13. Runway Visual Range (RVR)"
+    }
+   ]
+  },
+  {
+   "id": "q053",
+   "question": "What happens to altimeters when barometric pressure goes above what many of them can be set to?",
+   "source": "aim",
+   "tag": "paraphrase",
+   "gold": [
+    {
+     "source": "aim",
+     "path": "chap7_section_2.html",
+     "heading_path": "Chapter 7. Safety of Flight > Section 2. Barometric Altimeter Errors and Setting Procedures > 7-2-2. Barometric Pressure Altimeter Errors"
+    }
+   ]
+  },
+  {
+   "id": "q054",
+   "question": "What is a microburst?",
+   "source": "aim",
+   "tag": "paraphrase",
+   "gold": [
+    {
+     "source": "aim",
+     "path": "chap7_section_1.html",
+     "heading_path": "Chapter 7. Safety of Flight > Section 1. Meteorology > 7-1-24. Microbursts"
+    }
+   ]
+  },
+  {
+   "id": "q055",
+   "question": "Under what circumstances does ATC issue a safety alert to a pilot?",
+   "source": "aim",
+   "tag": "paraphrase",
+   "gold": [
+    {
+     "source": "aim",
+     "path": "chap4_section_1.html",
+     "heading_path": "Chapter 4. Air Traffic Control > Section 1. Services Available to Pilots > 4-1-16. Safety Alert"
+    }
+   ]
+  },
+  {
+   "id": "q056",
+   "question": "What does a flashing red light gun signal mean to an aircraft in flight?",
+   "source": "aim",
+   "tag": "paraphrase",
+   "gold": [
+    {
+     "source": "aim",
+     "path": "chap4_section_3.html",
+     "heading_path": "Chapter 4. Air Traffic Control > Section 3. Airport Operations > 4-3-13. Traffic Control Light Signals"
+    }
+   ]
+  },
+  {
+   "id": "q057",
+   "question": "Which NASA form is used to submit a report under the Aviation Safety Reporting Program?",
+   "source": "aim",
+   "tag": "identifier",
+   "gold": [
+    {
+     "source": "aim",
+     "path": "chap7_section_7.html",
+     "heading_path": "Chapter 7. Safety of Flight > Section 7. Safety, Accident, and Hazard Reports > 7-7-1. Aviation Safety Reporting Program"
+    }
+   ]
+  },
+  {
+   "id": "q058",
+   "question": "What landing fees do airports charge transient aircraft?",
+   "source": "aim",
+   "tag": "unanswerable",
+   "gold": []
+  },
+  {
+   "id": "q059",
+   "question": "Can I use Galileo or GLONASS satellites for IFR approaches?",
+   "source": "aim",
+   "tag": "unanswerable",
+   "gold": []
+  },
+  {
+   "id": "q060",
+   "question": "Which wake turbulence category does the Airbus A380 fall into?",
+   "source": "aim",
+   "tag": "unanswerable",
+   "gold": []
+  },
+  {
+   "id": "q061",
+   "question": "Which PyIceberg call expires snapshots older than three days?",
+   "source": "stack",
+   "tag": "identifier",
+   "gold": [
+    {
+     "source": "stack/pyiceberg",
+     "path": "mkdocs/docs/api.md",
+     "heading_path": "Python API > Table Maintenance > Snapshot Expiration"
+    }
+   ]
+  },
+  {
+   "id": "q062",
+   "question": "Why does PyIceberg warn against using SQLite as the SQL catalog backend?",
+   "source": "stack",
+   "tag": "paraphrase",
+   "gold": [
+    {
+     "source": "stack/pyiceberg",
+     "path": "mkdocs/docs/configuration.md",
+     "heading_path": "Configuration > Catalogs > SQL Catalog"
+    }
+   ]
+  },
+  {
+   "id": "q063",
+   "question": "What is the PyIceberg property for the number of commit retries after a conflict, and what is its default?",
+   "source": "stack",
+   "tag": "identifier",
+   "gold": [
+    {
+     "source": "stack/pyiceberg",
+     "path": "mkdocs/docs/configuration.md",
+     "heading_path": "Configuration > Tables > Commit retry options"
+    }
+   ]
+  },
+  {
+   "id": "q064",
+   "question": "How does PyIceberg decide which rows are the same when merging an Arrow table into an Iceberg table?",
+   "source": "stack",
+   "tag": "paraphrase",
+   "gold": [
+    {
+     "source": "stack/pyiceberg",
+     "path": "mkdocs/docs/api.md",
+     "heading_path": "Python API > Write to a table > Upsert"
+    }
+   ]
+  },
+  {
+   "id": "q065",
+   "question": "Can PyIceberg push down spatial filters on geometry columns yet?",
+   "source": "stack",
+   "tag": "paraphrase",
+   "gold": [
+    {
+     "source": "stack/pyiceberg",
+     "path": "mkdocs/docs/geospatial.md",
+     "heading_path": "Geospatial Types > Current Limitations"
+    }
+   ]
+  },
+  {
+   "id": "q066",
+   "question": "How do I run a write-audit-publish workflow with PyIceberg branches?",
+   "source": "stack",
+   "tag": "paraphrase",
+   "gold": [
+    {
+     "source": "stack/pyiceberg",
+     "path": "mkdocs/docs/api.md",
+     "heading_path": "Python API > Snapshot Management > Branching > Example Use-Case: write-audit-publish (WAP)"
+    },
+    {
+     "source": "stack/pyiceberg",
+     "path": "mkdocs/docs/api.md",
+     "heading_path": "Python API > Snapshot Management > Branching > Example Use-Case: write-audit-publish (WAP) > Programmatic Example"
+    }
+   ]
+  },
+  {
+   "id": "q067",
+   "question": "How does Iceberg let queries benefit from partitioning without users maintaining a separate partition column?",
+   "source": "stack",
+   "tag": "paraphrase",
+   "gold": [
+    {
+     "source": "stack/iceberg",
+     "path": "docs/docs/partitioning.md",
+     "heading_path": "Partitioning > What does Iceberg do differently? > Iceberg's hidden partitioning"
+    }
+   ]
+  },
+  {
+   "id": "q068",
+   "question": "Which Spark action compacts small Iceberg data files, and how do I set the target file size?",
+   "source": "stack",
+   "tag": "identifier",
+   "gold": [
+    {
+     "source": "stack/iceberg",
+     "path": "docs/docs/maintenance.md",
+     "heading_path": "Maintenance > Optional Maintenance > Compact data files"
+    },
+    {
+     "source": "stack/iceberg",
+     "path": "docs/docs/spark-procedures.md",
+     "heading_path": "Spark Procedures > Metadata management > `rewrite_data_files`"
+    }
+   ]
+  },
+  {
+   "id": "q069",
+   "question": "How do I expire old snapshots with the Iceberg Java API?",
+   "source": "stack",
+   "tag": "identifier",
+   "gold": [
+    {
+     "source": "stack/iceberg",
+     "path": "docs/docs/maintenance.md",
+     "heading_path": "Maintenance > Recommended Maintenance > Expire Snapshots"
+    }
+   ]
+  },
+  {
+   "id": "q070",
+   "question": "How does Iceberg handle two writers committing to the same table at the same time?",
+   "source": "stack",
+   "tag": "paraphrase",
+   "gold": [
+    {
+     "source": "stack/iceberg",
+     "path": "docs/docs/reliability.md",
+     "heading_path": "Reliability > Concurrent write operations"
+    }
+   ]
+  },
+  {
+   "id": "q071",
+   "question": "Which table property must be turned on before I can write to an audit branch for write-audit-publish in Spark?",
+   "source": "stack",
+   "tag": "identifier",
+   "gold": [
+    {
+     "source": "stack/iceberg",
+     "path": "docs/docs/branching.md",
+     "heading_path": "Branching and Tagging > Use Cases > Audit Branch"
+    },
+    {
+     "source": "stack/iceberg",
+     "path": "docs/docs/configuration.md",
+     "heading_path": "Configuration > Table properties > Write properties"
+    }
+   ]
+  },
+  {
+   "id": "q072",
+   "question": "What happens to existing data files when I change a table's partition spec?",
+   "source": "stack",
+   "tag": "paraphrase",
+   "gold": [
+    {
+     "source": "stack/iceberg",
+     "path": "docs/docs/evolution.md",
+     "heading_path": "Evolution > Partition evolution"
+    }
+   ]
+  },
+  {
+   "id": "q073",
+   "question": "Why shouldn't I list a wildcard as the allowed CORS origin when my frontend sends cookies?",
+   "source": "stack",
+   "tag": "paraphrase",
+   "gold": [
+    {
+     "source": "stack/fastapi",
+     "path": "docs/en/docs/tutorial/cors.md",
+     "heading_path": "CORS (Cross-Origin Resource Sharing) > Wildcards"
+    }
+   ]
+  },
+  {
+   "id": "q074",
+   "question": "In FastAPI's lifespan function, what runs before the app starts and what runs after it finishes?",
+   "source": "stack",
+   "tag": "paraphrase",
+   "gold": [
+    {
+     "source": "stack/fastapi",
+     "path": "docs/en/docs/advanced/events.md",
+     "heading_path": "Lifespan Events > Lifespan > Lifespan function"
+    }
+   ]
+  },
+  {
+   "id": "q075",
+   "question": "When is FastAPI's built-in background task facility the wrong choice?",
+   "source": "stack",
+   "tag": "paraphrase",
+   "gold": [
+    {
+     "source": "stack/fastapi",
+     "path": "docs/en/docs/tutorial/background-tasks.md",
+     "heading_path": "Background Tasks > Caveat"
+    }
+   ]
+  },
+  {
+   "id": "q076",
+   "question": "Which header does a browser send to resume a FastAPI server-sent events stream after reconnecting?",
+   "source": "stack",
+   "tag": "identifier",
+   "gold": [
+    {
+     "source": "stack/fastapi",
+     "path": "docs/en/docs/tutorial/server-sent-events.md",
+     "heading_path": "Server-Sent Events (SSE) > Resuming with `Last-Event-ID`"
+    }
+   ]
+  },
+  {
+   "id": "q077",
+   "question": "Which package do I need to install to use FastAPI's TestClient?",
+   "source": "stack",
+   "tag": "identifier",
+   "gold": [
+    {
+     "source": "stack/fastapi",
+     "path": "docs/en/docs/tutorial/testing.md",
+     "heading_path": "Testing > Using `TestClient`"
+    }
+   ]
+  },
+  {
+   "id": "q078",
+   "question": "What status code does FastAPI return when the request body exceeds the configured size limit?",
+   "source": "stack",
+   "tag": "identifier",
+   "gold": [
+    {
+     "source": "stack/fastapi",
+     "path": "docs/en/docs/advanced/request-body-limits.md",
+     "heading_path": "Request Body Limits > What counts toward the limit?"
+    }
+   ]
+  },
+  {
+   "id": "q079",
+   "question": "How can I accept a query parameter whose name has a hyphen, like item-query?",
+   "source": "stack",
+   "tag": "paraphrase",
+   "gold": [
+    {
+     "source": "stack/fastapi",
+     "path": "docs/en/docs/tutorial/query-params-str-validations.md",
+     "heading_path": "Query Parameters and String Validations > Alias parameters"
+    }
+   ]
+  },
+  {
+   "id": "q080",
+   "question": "How do I read an older snapshot of an Iceberg table with iceberg_scan in DuckDB?",
+   "source": "stack",
+   "tag": "identifier",
+   "gold": [
+    {
+     "source": "stack/duckdb",
+     "path": "docs/2.0/core_extensions/iceberg/overview.md",
+     "heading_path": "Iceberg Extension > Reading Iceberg Tables > Time Travel"
+    },
+    {
+     "source": "stack/duckdb",
+     "path": "docs/2.0/core_extensions/iceberg/iceberg_options.md",
+     "heading_path": "Iceberg Options > Scan Options"
+    }
+   ]
+  },
+  {
+   "id": "q081",
+   "question": "Which DuckDB function lists the snapshots of an Iceberg table?",
+   "source": "stack",
+   "tag": "identifier",
+   "gold": [
+    {
+     "source": "stack/duckdb",
+     "path": "docs/2.0/core_extensions/iceberg/iceberg_functions.md",
+     "heading_path": "Iceberg Functions > `iceberg_snapshots`"
+    }
+   ]
+  },
+  {
+   "id": "q082",
+   "question": "How do I cap DuckDB's buffer manager memory at a percentage of system RAM?",
+   "source": "stack",
+   "tag": "paraphrase",
+   "gold": [
+    {
+     "source": "stack/duckdb",
+     "path": "docs/2.0/configuration/pragmas.md",
+     "heading_path": "Pragmas > Resource Management > Memory Limit"
+    }
+   ]
+  },
+  {
+   "id": "q083",
+   "question": "What error appears when two DuckDB transactions modify the same table, and what workaround is suggested?",
+   "source": "stack",
+   "tag": "paraphrase",
+   "gold": [
+    {
+     "source": "stack/duckdb",
+     "path": "docs/2.0/connect/concurrency.md",
+     "heading_path": "Concurrency > Optimistic Concurrency Control"
+    }
+   ]
+  },
+  {
+   "id": "q084",
+   "question": "How can several processes write to the same DuckDB database?",
+   "source": "stack",
+   "tag": "paraphrase",
+   "gold": [
+    {
+     "source": "stack/duckdb",
+     "path": "docs/2.0/connect/concurrency.md",
+     "heading_path": "Concurrency > Handling Concurrency > Multiple Processes"
+    }
+   ]
+  },
+  {
+   "id": "q085",
+   "question": "How do I roll an attached Iceberg table back to an earlier snapshot in DuckDB?",
+   "source": "stack",
+   "tag": "identifier",
+   "gold": [
+    {
+     "source": "stack/duckdb",
+     "path": "docs/2.0/core_extensions/iceberg/iceberg_functions.md",
+     "heading_path": "Iceberg Functions > Table Maintenance Functions > `iceberg_rollback_to_snapshot`"
+    }
+   ]
+  },
+  {
+   "id": "q086",
+   "question": "How does DuckDB's iceberg extension decide which metadata version to read by default?",
+   "source": "stack",
+   "tag": "identifier",
+   "gold": [
+    {
+     "source": "stack/duckdb",
+     "path": "docs/2.0/core_extensions/iceberg/iceberg_options.md",
+     "heading_path": "Iceberg Options > Selecting Metadata Versions"
+    },
+    {
+     "source": "stack/duckdb",
+     "path": "docs/2.0/core_extensions/iceberg/iceberg_options.md",
+     "heading_path": "Iceberg Options > “Guessing” Metadata Versions"
+    }
+   ]
+  },
+  {
+   "id": "q087",
+   "question": "How do I let several Python processes read the same DuckDB database file at once?",
+   "source": "stack",
+   "tag": "paraphrase",
+   "gold": [
+    {
+     "source": "stack/duckdb",
+     "path": "docs/2.0/clients/python/dbapi.md",
+     "heading_path": "Python DB API > Connection > File-Based Connection > `read_only` Connections"
+    }
+   ]
+  },
+  {
+   "id": "q088",
+   "question": "How can DuckDB read several Parquet files that have different columns?",
+   "source": "stack",
+   "tag": "paraphrase",
+   "gold": [
+    {
+     "source": "stack/duckdb",
+     "path": "docs/2.0/data/parquet/tips.md",
+     "heading_path": "Parquet Tips > Tips for Reading Parquet Files > Use `union_by_name` When Loading Files with Different Schemas"
+    }
+   ]
+  },
+  {
+   "id": "q089",
+   "question": "Which LangChain class gives access to Pinecone-hosted embeddings, and which example model does the docs use?",
+   "source": "stack",
+   "tag": "identifier",
+   "gold": [
+    {
+     "source": "stack/langchain",
+     "path": "src/oss/python/integrations/embeddings/pinecone.mdx",
+     "heading_path": "Pinecone integration"
+    }
+   ]
+  },
+  {
+   "id": "q090",
+   "question": "How do I make PineconeRerank rank documents that are dictionaries on a custom field?",
+   "source": "stack",
+   "tag": "identifier",
+   "gold": [
+    {
+     "source": "stack/langchain",
+     "path": "src/oss/python/integrations/retrievers/pinecone_rerank.mdx",
+     "heading_path": "Pinecone rerank integration > Reranking with custom rank fields"
+    }
+   ]
+  },
+  {
+   "id": "q091",
+   "question": "What dimension and distance metric does the Pinecone vector store example use when it creates its index?",
+   "source": "stack",
+   "tag": "paraphrase",
+   "gold": [
+    {
+     "source": "stack/langchain",
+     "path": "src/oss/python/integrations/vectorstores/pinecone.mdx",
+     "heading_path": "Pinecone integration > Initialization"
+    }
+   ]
+  },
+  {
+   "id": "q092",
+   "question": "How can I raise a ChatOpenAI model's reasoning effort partway through a conversation?",
+   "source": "stack",
+   "tag": "paraphrase",
+   "gold": [
+    {
+     "source": "stack/langchain",
+     "path": "src/oss/python/integrations/chat/openai.mdx",
+     "heading_path": "ChatOpenAI integration > Responses API > Changing reasoning effort mid-conversation"
+    }
+   ]
+  },
+  {
+   "id": "q093",
+   "question": "Which environment variables does ChatOpenAI check for the base URL, and in what order?",
+   "source": "stack",
+   "tag": "identifier",
+   "gold": [
+    {
+     "source": "stack/langchain",
+     "path": "src/oss/python/integrations/chat/openai.mdx",
+     "heading_path": "ChatOpenAI integration > Setup > Credentials"
+    }
+   ]
+  },
+  {
+   "id": "q094",
+   "question": "Which ModelCallLimitMiddleware options cap model calls per thread and per run?",
+   "source": "stack",
+   "tag": "identifier",
+   "gold": [
+    {
+     "source": "stack/langchain",
+     "path": "src/oss/langchain/middleware/built-in.mdx",
+     "heading_path": "Prebuilt middleware > Provider-agnostic middleware > Model call limit"
+    }
+   ]
+  },
+  {
+   "id": "q095",
+   "question": "When a human denies a tool call in human-in-the-loop review, should I use reject or respond?",
+   "source": "stack",
+   "tag": "paraphrase",
+   "gold": [
+    {
+     "source": "stack/langchain",
+     "path": "src/oss/langchain/human-in-the-loop.mdx",
+     "heading_path": "Human-in-the-loop > Interrupt decision types"
+    }
+   ]
+  },
+  {
+   "id": "q096",
+   "question": "Which checkpointer should an agent use in production for short-term memory?",
+   "source": "stack",
+   "tag": "paraphrase",
+   "gold": [
+    {
+     "source": "stack/langchain",
+     "path": "src/oss/langchain/short-term-memory.mdx",
+     "heading_path": "Short-term memory > Usage > In production"
+    },
+    {
+     "source": "stack/langchain",
+     "path": "src/oss/langgraph/add-memory.mdx",
+     "heading_path": "Memory > Add short-term memory > Use in production"
+    }
+   ]
+  },
+  {
+   "id": "q097",
+   "question": "How can a LangChain agent raise an error when the model refuses to answer?",
+   "source": "stack",
+   "tag": "paraphrase",
+   "gold": [
+    {
+     "source": "stack/langchain",
+     "path": "src/oss/langchain/middleware/built-in.mdx",
+     "heading_path": "Prebuilt middleware > Provider-agnostic middleware > Model refusal"
+    },
+    {
+     "source": "stack/langchain",
+     "path": "src/oss/langchain/middleware/built-in.mdx",
+     "heading_path": "Prebuilt middleware > Provider-agnostic middleware > Model refusal > Handle a refusal"
+    }
+   ]
+  },
+  {
+   "id": "q098",
+   "question": "Is there a DuckDB extension for querying TimescaleDB hypertables?",
+   "source": "stack",
+   "tag": "unanswerable",
+   "gold": []
+  },
+  {
+   "id": "q099",
+   "question": "How do I write Iceberg tables from Apache Paimon?",
+   "source": "stack",
+   "tag": "unanswerable",
+   "gold": []
+  },
+  {
+   "id": "q100",
+   "question": "How do I score my RAG retriever with the Ragas library?",
+   "source": "stack",
+   "tag": "unanswerable",
+   "gold": []
+  }
+ ]
+}

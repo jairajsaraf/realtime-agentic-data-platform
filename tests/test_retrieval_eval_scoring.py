@@ -188,9 +188,17 @@ def test_json_shape_and_promotion_guard(tmp_path):
 
 
 class FakeLS:
-    def __init__(self, fail_eval=False, existing=False):
-        self.fail_eval, self.existing = fail_eval, existing
+    def __init__(self, fail_eval=False, existing=False, n_examples=3):
+        self.fail_eval, self.existing, self.n_examples = fail_eval, existing, n_examples
         self.created, self.examples, self.experiments, self.scores = [], None, [], []
+        self.deleted = []
+
+    def list_examples(self, *, dataset_name):
+        return iter(range(self.n_examples))
+
+    def delete_dataset(self, *, dataset_name):
+        self.deleted.append(dataset_name)
+        self.existing = False
 
     def has_dataset(self, *, dataset_name):
         return self.existing
@@ -239,6 +247,16 @@ def test_upload_reuses_existing_dataset(tmp_path):
     assert ls.created == [] and ls.examples is None
 
 
+def test_upload_recreates_half_created_dataset(tmp_path):
+    from pydantic import SecretStr
+
+    ls = FakeLS(existing=True, n_examples=0)
+    run_main(
+        tmp_path, "--upload", runners=RUNNERS, client=ls, settings=make_settings(SecretStr("k"))
+    )
+    assert len(ls.deleted) == 1 and len(ls.created) == 1 and len(ls.examples["inputs"]) == 3
+
+
 def test_json_written_when_langsmith_fails(tmp_path):
     from pydantic import SecretStr
 
@@ -255,6 +273,88 @@ def test_json_written_when_langsmith_fails(tmp_path):
 def test_upload_without_key_exits_2_and_writes_nothing(tmp_path):
     code, out = run_main(tmp_path, "--upload", runners=RUNNERS)
     assert code == 2 and not out.exists()
+
+
+def test_rerank_rpm_must_be_positive(tmp_path):
+    for bad in ("0", "-5"):
+        with pytest.raises(SystemExit) as e:
+            run_main(tmp_path, "--rerank-rpm", bad, runners=RUNNERS)
+        assert e.value.code == 2
+
+
+def test_section_level_dedupe_and_total_uses_parallel_legs():
+    hits = [(md(cid="c1"), 3.0), (md(cid="c2"), 2.0), (md("b.md", cid="c3"), 1.0)]
+    assert [m["chunk_id"] for m, _ in ev.dedupe_sections(hits)] == ["c1", "c3"]
+    assert ev._total({"dense": 5.0, "bm25": 8.0, "fuse": 1.0, "rerank": 10.0}) == 19.0
+    assert ev._total({"search": 2.0}) == 2.0
+
+
+def _qrun(calls, fail_at=None, quota=True):
+    from rtdp.rag.search import RerankQuota
+
+    def run(question, source=None):
+        calls.append(question)
+        if fail_at and question == fail_at["q"] and fail_at["n"] > 0:
+            fail_at["n"] -= 1
+            raise (RerankQuota("429") if quota else RuntimeError("boom"))
+        return [(md(), 1.0)], {"search": 1.0}
+
+    return run
+
+
+def _body(doc):
+    return {k: v for k, v in doc.items() if k != "generated_at"} | {
+        "methods": {
+            m: {k: v for k, v in b.items() if k != "latency_ms"} for m, b in doc["methods"].items()
+        }
+    }
+
+
+def test_checkpoint_resume_does_not_repeat_calls(tmp_path):
+    pytest.importorskip("langchain_text_splitters")
+    qs = questions()
+    ck = tmp_path / "o.partial.jsonl"
+    full = ev.run_eval(qs, "sha", {"hybrid_rerank": _qrun([])}, "v1")["doc"]
+    calls = []
+    sleeps = []
+    with pytest.raises(Exception, match="429"):
+        ev.run_eval(
+            qs, "sha", {"hybrid_rerank": _qrun(calls, {"q": "two", "n": 5})}, "v1",
+            checkpoint=ck, retry_delay=60, sleep=sleeps.append, log=lambda *_: None,
+        )  # fmt: skip
+    assert sleeps == [60] and ck.exists()
+    assert calls == ["one", "two", "two"]  # one retry, then abort; "three" never ran
+    calls2 = []
+    out = ev.run_eval(
+        qs, "sha", {"hybrid_rerank": _qrun(calls2)}, "v1",
+        checkpoint=ck, sleep=sleeps.append, log=lambda *_: None,
+    )["doc"]  # fmt: skip
+    assert calls2 == ["two", "three"]  # "one" came from the checkpoint
+    assert _body(out) == _body(full)
+
+
+def test_checkpoint_ignored_on_sha_or_version_mismatch_and_removed_by_main(tmp_path):
+    qs = questions()
+    ck = tmp_path / "o.partial.jsonl"
+    ev.run_eval(qs, "sha", {"fts5": _qrun([])}, "v1", checkpoint=ck, log=lambda *_: None)
+    for sha, ver in (("other", "v1"), ("sha", "v2")):
+        calls = []
+        ev.run_eval(
+            qs, sha, {"fts5": _qrun(calls)}, ver, checkpoint=tmp_path / "x", log=lambda *_: None
+        )
+        assert len(calls) == 3
+        calls = []
+        ev.run_eval(qs, sha, {"fts5": _qrun(calls)}, ver, checkpoint=ck, log=lambda *_: None)
+        assert len(calls) == 3  # mismatch -> nothing reused
+    code, out = run_main(tmp_path, runners=RUNNERS)
+    assert code == 0 and not (tmp_path / "out.json.partial.jsonl").exists()
+
+
+def test_main_aborts_on_second_quota_error_keeping_checkpoint(tmp_path):
+    runners = {"hybrid_rerank": _qrun([], {"q": "two", "n": 9})}
+    with pytest.raises(Exception, match="429"):
+        run_main(tmp_path, runners=runners, retry_delay=0, sleep=lambda _s: None)
+    assert (tmp_path / "out.json.partial.jsonl").exists() and not (tmp_path / "out.json").exists()
 
 
 def test_bad_methods_flag(tmp_path):
@@ -368,6 +468,11 @@ def test_reproduce_renders_retrieval_rows_only_when_recorded():
     ]  # fmt: skip
     assert "recall@5 0.60 (95% CI 0.50 to 0.70)" in rows[0][1] and "MRR 0.50" in rows[0][1]
     assert "recall@10 against exact cosine 0.99 (95% CI 0.98 to 1.00)" in rows[2][1]
+
+
+def test_reproduce_ci_handles_missing_point():
+    assert repro._ci({"point": None, "ci95": [None, None]}) == "n/a"
+    assert "section-level" in repro.retrieval_rows({"retrieval_eval": toy_eval()})[0][1]
 
 
 def test_reproduce_reads_recorded_files(tmp_path):

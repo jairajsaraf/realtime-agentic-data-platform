@@ -76,7 +76,8 @@ def test_eval_runner_fts5_and_bm25_write_json(stores, tmp_path):
     spec.loader.exec_module(ev)
 
     texts = ["Iceberg snapshots allow time travel queries"] + [
-        f"Airspace class {i} requires radio contact" for i in range(9)
+        f"Airspace class {i} requires radio contact" + (" zebracrossing" if i == 3 else "")
+        for i in range(9)
     ]
     chunks = [
         Chunk(f"id{i}", t, "project", f"{i}.md", "u", "H", "lic") for i, t in enumerate(texts)
@@ -85,7 +86,7 @@ def test_eval_runner_fts5_and_bm25_write_json(stores, tmp_path):
     qs = [
         {"id": "q1", "question": "time travel snapshots", "source": "project",
          "tag": "paraphrase", "gold": [{"source": "project", "path": "0.md", "heading_path": "H"}]},
-        {"id": "q2", "question": "radio contact", "source": "project",
+        {"id": "q2", "question": "radio contact zebracrossing", "source": "project",
          "tag": "identifier", "gold": [{"source": "project", "path": "3.md", "heading_path": "H"}]},
         {"id": "q3", "question": "banana bread", "source": "project",
          "tag": "unanswerable", "gold": []},

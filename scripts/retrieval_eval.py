@@ -8,6 +8,12 @@ The frozen questions file is the source of truth. recall@1, recall@5 and MRR are
 the retrieved chunk lists, with bootstrap 95% intervals; the numbers in results/retrieval_eval.json
 (and so the README) never come from LangSmith. The JSON is written before any upload.
 Live: Pinecone (query, rerank), OpenSearch and LangSmith are called only when you run this.
+
+Quota: Pinecone rerank is capped at 500 requests/month and 60/min, and that quota is SHARED with
+the live demo's traffic. A full run spends about one rerank call per question; run it when the
+demo is quiet. Progress is checkpointed to `<out>.partial.jsonl` so a failed run resumes without
+repeating paid calls; a rerank 429 is retried once after ~60 s, then the run aborts (it never
+falls back to the fused order). The checkpoint is deleted after the final JSON is written.
 """
 
 from __future__ import annotations
@@ -24,6 +30,8 @@ from collections import defaultdict
 from datetime import UTC, datetime
 from pathlib import Path
 
+# numpy is not declared in pyproject (it is locked via pandas); declaring it would change the
+# dependency surface, which needs approval.
 import numpy as np
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -106,6 +114,13 @@ def _metrics(rows: list[dict], seed: int, resamples: int) -> dict:
     }
 
 
+def _total(timings: dict) -> float:
+    """Wall time as production sees it: the dense and BM25 legs run in parallel (max, not sum)."""
+    legs = [timings[k] for k in ("dense", "bm25") if k in timings]
+    rest = sum(v for k, v in timings.items() if k not in ("dense", "bm25"))
+    return rest + (max(legs) if len(legs) == 2 else sum(legs))
+
+
 def _spread(values: list[float]) -> dict:
     if not values:
         return {"n": 0, "min": None, "p50": None, "p95": None, "max": None}
@@ -127,7 +142,7 @@ def summarise(
     top1, stages = [], defaultdict(list)
     for q in questions:
         r = results[q["id"]]
-        for stage, ms in {**r["timings"], "total": sum(r["timings"].values())}.items():
+        for stage, ms in {**r["timings"], "total": _total(r["timings"])}.items():
             stages[stage].append(ms)
         if q["tag"] == "unanswerable":
             if r["hits"]:
@@ -158,6 +173,39 @@ def _commit() -> str | None:
     return out.stdout.strip()
 
 
+def dedupe_sections(hits: list) -> list:
+    """Section-level ranking, like production's window collapse: first rank per section wins."""
+    seen, out = set(), []
+    for m, score in hits:
+        t = _triple(m)
+        if t not in seen:
+            seen.add(t)
+            out.append((m, score))
+    return out
+
+
+def _is_quota(exc: Exception) -> bool:
+    try:
+        from rtdp.rag.search import RerankQuota
+    except ImportError:
+        return type(exc).__name__ == "RerankQuota"
+    return isinstance(exc, RerankQuota)
+
+
+def _load_checkpoint(path: Path, sha: str, index_version) -> dict:
+    done = {}
+    if path is None or not path.exists():
+        return done
+    for line in path.read_text(encoding="utf-8").splitlines():
+        try:
+            r = json.loads(line)
+        except ValueError:
+            continue  # a torn last line from a killed run
+        if r.get("questions_sha256") == sha and r.get("index_version") == index_version:
+            done[(r["method"], r["qid"])] = {"hits": r["hits"], "timings": r["timings"]}
+    return done
+
+
 def run_eval(
     questions: list[dict],
     sha: str,
@@ -165,14 +213,42 @@ def run_eval(
     index_version: str | None,
     seed: int = SEED,
     resamples: int = RESAMPLES,
+    *,
+    checkpoint: Path | None = None,
+    retry_delay: float = 60.0,
+    sleep=time.sleep,
+    log=print,
 ) -> dict:
-    """Run every runner over every question and build the results document (no LangSmith)."""
+    """Run every runner over every question and build the results document (no LangSmith).
+
+    With `checkpoint`, each finished (method, question) is appended to it and reused on restart."""
+    done = _load_checkpoint(checkpoint, sha, index_version)
+    if "hybrid_rerank" in runners:
+        todo = sum(("hybrid_rerank", q["id"]) not in done for q in questions)
+        log(f"Planned rerank calls: {todo} (shared monthly quota: 500)")
     raw, methods = {}, {}
     for name, run in runners.items():
         raw[name] = {}
         for q in questions:
-            hits, timings = run(q["question"], None)
-            raw[name][q["id"]] = {"hits": hits[:TOP], "timings": timings}
+            r = done.get((name, q["id"]))
+            if r is None:
+                try:
+                    hits, timings = run(q["question"], None)
+                except Exception as exc:
+                    if not _is_quota(exc):
+                        raise
+                    log(f"Rerank quota hit; retrying once in {retry_delay:.0f}s")
+                    sleep(retry_delay)
+                    hits, timings = run(q["question"], None)  # a second 429 aborts the run
+                r = {"hits": dedupe_sections(hits)[:TOP], "timings": timings}
+                if checkpoint is not None:
+                    row = {
+                        "questions_sha256": sha, "index_version": index_version,
+                        "method": name, "qid": q["id"], **r,
+                    }  # fmt: skip
+                    with checkpoint.open("a", encoding="utf-8") as f:
+                        f.write(json.dumps(row) + "\n")
+            raw[name][q["id"]] = r
         methods[name] = summarise(questions, raw[name], seed, resamples)
     doc = {
         "generated_at": datetime.now(UTC).isoformat(timespec="seconds"),
@@ -312,6 +388,9 @@ def pinecone_runners(settings, chunk_map: dict, methods, throttle, sleep=time.sl
         for lst in (dense, bm25 or []):
             for rank, d in enumerate(lst, start=1):
                 score[d.metadata["chunk_id"]] += 1.0 / (rs.RRF_C + rank)
+        # EnsembleRetriever weights each of its two legs 0.5, so its score is half this sum.
+        for k in score:
+            score[k] *= 0.5
         return [(md_of(d), score[d.metadata["chunk_id"]]) for d in fused]
 
     last = {"t": 0.0}
@@ -374,6 +453,10 @@ def upload(client, questions: list[dict], sha: str, raw: dict, log=print) -> dic
     info = {"dataset": None, "experiments": {m: None for m in raw}}
     name = f"rtdp-retrieval-eval-{sha[:8]}"
     try:
+        if client.has_dataset(dataset_name=name):
+            have = sum(1 for _ in client.list_examples(dataset_name=name))
+            if have != len(questions):  # half-created earlier run: start over
+                client.delete_dataset(dataset_name=name)
         if not client.has_dataset(dataset_name=name):
             client.create_dataset(
                 name, description="Frozen docs-retrieval questions (rtdp Stage F); source: git."
@@ -421,7 +504,22 @@ def _fail(msg: str) -> int:
     return 2
 
 
-def main(argv: list[str] | None = None, *, settings=None, runners=None, client=None) -> int:
+def _positive(text: str) -> float:
+    v = float(text)
+    if v <= 0:
+        raise argparse.ArgumentTypeError("must be > 0")
+    return v
+
+
+def main(
+    argv: list[str] | None = None,
+    *,
+    settings=None,
+    runners=None,
+    client=None,
+    retry_delay: float = 60.0,
+    sleep=time.sleep,
+) -> int:
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("--questions", type=Path, default=DEFAULT_QUESTIONS)
     p.add_argument("--out", type=Path, default=DEFAULT_OUT)
@@ -432,7 +530,7 @@ def main(argv: list[str] | None = None, *, settings=None, runners=None, client=N
         "--build-dir", type=Path, default=None, help="docs build dir (default: settings)"
     )
     p.add_argument("--upload", action=argparse.BooleanOptionalAction, default=False)
-    p.add_argument("--rerank-rpm", type=float, default=50.0, help="rerank calls per minute cap")
+    p.add_argument("--rerank-rpm", type=_positive, default=30.0, help="rerank calls/min cap (>0)")
     args = p.parse_args(argv)
 
     methods = [m for m in args.methods.split(",") if m]
@@ -488,10 +586,15 @@ def main(argv: list[str] | None = None, *, settings=None, runners=None, client=N
                 )
         runners = {m: runners[m] for m in methods if m in runners}
 
-    out = run_eval(questions, sha, runners, index_version)
-    doc, raw = out["doc"], out["raw"]
     args.out.parent.mkdir(parents=True, exist_ok=True)
+    partial = args.out.with_name(args.out.name + ".partial.jsonl")
+    out = run_eval(
+        questions, sha, runners, index_version,
+        checkpoint=partial, retry_delay=retry_delay, sleep=sleep,
+    )  # fmt: skip
+    doc, raw = out["doc"], out["raw"]
     args.out.write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
+    partial.unlink(missing_ok=True)
     print(f"Wrote {args.out}")
     if args.upload:
         if client is None:

@@ -418,6 +418,8 @@ def _pct(rate: dict) -> str:
 
 
 def _ci(r: dict) -> str:
+    if r["point"] is None or None in r["ci95"]:
+        return "n/a"
     lo, hi = r["ci95"]
     return f"{r['point']:.2f} (95% CI {lo:.2f} to {hi:.2f})"
 
@@ -431,7 +433,8 @@ def retrieval_rows(metrics: dict) -> list[tuple[str, str]]:
             (
                 f"Retrieval, {method}",
                 f"recall@5 {_ci(m['recall@5'])}, recall@1 {_ci(m['recall@1'])}, "
-                f"MRR {_ci(m['mrr'])} ({recorded['n_answerable']} answerable questions; "
+                f"MRR {_ci(m['mrr'])} ({recorded['n_answerable']} answerable questions, "
+                "section-level; "
                 "recorded, not re-run)",
             )
         )

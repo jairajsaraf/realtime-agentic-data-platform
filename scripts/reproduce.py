@@ -40,6 +40,8 @@ RESULTS_DIR = REPO_ROOT / "results"
 METRICS_PATH = RESULTS_DIR / "metrics.json"
 EVAL_PATH = RESULTS_DIR / "agent_eval.json"
 OPENSKY_PATH = RESULTS_DIR / "opensky_live_run.json"
+RETRIEVAL_EVAL_PATH = RESULTS_DIR / "retrieval_eval.json"
+RETRIEVAL_BENCH_PATH = RESULTS_DIR / "retrieval_bench.json"
 README_PATH = REPO_ROOT / "README.md"
 MARK_START, MARK_END = "<!-- results:start -->", "<!-- results:end -->"
 SYNTHETIC_ROWS = 50
@@ -315,6 +317,11 @@ def read_opensky(path: Path = OPENSKY_PATH) -> dict:
     }
 
 
+def read_recorded(path: Path) -> dict | None:
+    """A recorded retrieval result (eval or ANN bench) as written by its script; None if absent."""
+    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
+
+
 # --------------------------------------------------------------------------- metrics
 
 
@@ -342,7 +349,7 @@ def collect() -> dict:
     finally:
         shutil.rmtree(workdir, ignore_errors=True)
     dirty = _git("status", "--porcelain", "--", ".", ":!results")
-    return {
+    metrics = {
         "generated_utc": datetime.now(UTC).isoformat(timespec="seconds"),
         "commit_sha": _git("rev-parse", "HEAD"),
         "working_tree_dirty": bool(dirty),
@@ -360,6 +367,14 @@ def collect() -> dict:
         "agent_evals": collect_evals(),
         "opensky_live": read_opensky(),
     }
+    for key, path in (
+        ("retrieval_eval", RETRIEVAL_EVAL_PATH),
+        ("retrieval_bench", RETRIEVAL_BENCH_PATH),
+    ):
+        recorded = read_recorded(path)
+        if recorded is not None:  # absent results leave no key, so nothing renders
+            metrics[key] = recorded
+    return metrics
 
 
 def problems(metrics: dict) -> list[str]:
@@ -400,6 +415,39 @@ def _pct(rate: dict) -> str:
         return "n/a"
     lo, hi = rate["wilson_95"]
     return f"{rate['passed']}/{rate['n']} (Wilson 95% CI {lo:.2f} to {hi:.2f})"
+
+
+def _ci(r: dict) -> str:
+    lo, hi = r["ci95"]
+    return f"{r['point']:.2f} (95% CI {lo:.2f} to {hi:.2f})"
+
+
+def retrieval_rows(metrics: dict) -> list[tuple[str, str]]:
+    """README rows for the recorded retrieval eval and ANN bench; empty when neither exists."""
+    rows = []
+    recorded = metrics.get("retrieval_eval")
+    for method, m in (recorded or {}).get("methods", {}).items():
+        rows.append(
+            (
+                f"Retrieval, {method}",
+                f"recall@5 {_ci(m['recall@5'])}, recall@1 {_ci(m['recall@1'])}, "
+                f"MRR {_ci(m['mrr'])} ({recorded['n_answerable']} answerable questions; "
+                "recorded, not re-run)",
+            )
+        )
+    bench = metrics.get("retrieval_bench")
+    if bench:
+        lat = bench["latency_ms"]
+        rows.append(
+            (
+                "Retrieval, ANN benchmark",
+                f"Pinecone recall@10 against exact cosine {_ci(bench['recall_at_10'])} over "
+                f"{bench['n_vectors']} vectors and {bench['n_queries']} queries; p50 "
+                f"{lat['ann']['p50']:.0f} ms ANN, {lat['exact']['p50']:.1f} ms exact "
+                "(recorded, not re-run)",
+            )
+        )
+    return rows
 
 
 def render_table(metrics: dict) -> str:
@@ -466,6 +514,7 @@ def render_table(metrics: dict) -> str:
                 "never run in CI, never committed)",
             )
         )
+    rows += retrieval_rows(metrics)
     machine = metrics["machine"]
     lines = [
         "| Check | Result |",

@@ -58,3 +58,49 @@ def test_versioned_index_bm25_filter_and_delete(stores):
     assert client.search(index=idx, body=body)["hits"]["total"]["value"] == 0
     stores.drop_os(VER)
     assert stores.os_count(VER) is None
+
+
+def test_eval_runner_fts5_and_bm25_write_json(stores, tmp_path):
+    import importlib.util
+    import json
+    import sys
+    from pathlib import Path
+
+    from rtdp.config import Settings
+
+    scripts = Path(__file__).resolve().parents[1] / "scripts"
+    sys.path.insert(0, str(scripts))
+    spec = importlib.util.spec_from_file_location("retrieval_eval", scripts / "retrieval_eval.py")
+    ev = importlib.util.module_from_spec(spec)
+    sys.modules["retrieval_eval"] = ev
+    spec.loader.exec_module(ev)
+
+    texts = ["Iceberg snapshots allow time travel queries"] + [
+        f"Airspace class {i} requires radio contact" for i in range(9)
+    ]
+    chunks = [
+        Chunk(f"id{i}", t, "project", f"{i}.md", "u", "H", "lic") for i, t in enumerate(texts)
+    ]
+    stores.rebuild_os(VER, chunks)
+    qs = [
+        {"id": "q1", "question": "time travel snapshots", "source": "project",
+         "tag": "paraphrase", "gold": [{"source": "project", "path": "0.md", "heading_path": "H"}]},
+        {"id": "q2", "question": "radio contact", "source": "project",
+         "tag": "identifier", "gold": [{"source": "project", "path": "3.md", "heading_path": "H"}]},
+        {"id": "q3", "question": "banana bread", "source": "project",
+         "tag": "unanswerable", "gold": []},
+    ]  # fmt: skip
+    qpath, out = tmp_path / "q.json", tmp_path / "out.json"
+    qpath.write_text(json.dumps({"version": 1, "questions": qs}), encoding="utf-8")
+    runners = {
+        "fts5": ev.fts5_runner(chunks),
+        "bm25": ev.bm25_runner(stores.os, stores.os_index(VER)),
+    }
+    code = ev.main(
+        ["--questions", str(qpath), "--out", str(out), "--methods", "fts5,bm25", "--no-upload"],
+        settings=Settings(),
+        runners=runners,
+    )
+    doc = json.loads(out.read_text())
+    assert code == 0 and set(doc["methods"]) == {"fts5", "bm25"}
+    assert doc["methods"]["bm25"]["recall@5"]["point"] == 1.0

@@ -130,3 +130,23 @@ def test_agent_api_base_url_default_and_override():
     # ...and an explicit override wins, with any trailing slash stripped.
     s2 = _settings(agent_api_url="http://api.test:8080/")
     assert s2.agent_api_base_url == "http://api.test:8080"
+
+
+def test_docs_settings_defaults_and_secrets():
+    from pathlib import Path
+
+    s = _settings(docs_pinecone_api_key="pk-secret", docs_opensearch_auth="u:pw-secret")
+    assert s.docs_index_prefix == "rtdp-docs"
+    assert s.docs_build_dir == Path("./_rag_build")
+    assert s.docs_opensearch_url is None and s.langsmith_api_key is None
+    assert "pk-secret" not in repr(s) and "pw-secret" not in repr(s)
+
+
+def test_docs_opensearch_url_rejects_credentials():
+    import pytest
+    from pydantic import ValidationError
+
+    assert _settings(docs_opensearch_url="https://os.test:9200").docs_opensearch_url
+    with pytest.raises(ValidationError) as e:
+        _settings(docs_opensearch_url="https://user:pw-secret@os.test:9200")
+    assert "pw-secret" not in str(e.value)

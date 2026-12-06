@@ -12,6 +12,7 @@ import json
 from enum import StrEnum
 from pathlib import Path
 from typing import Any, Literal
+from urllib.parse import urlsplit
 
 from pydantic import SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -115,7 +116,22 @@ class Settings(BaseSettings):
     log_format: LogFormat = LogFormat.TEXT  # structured JSON logs in deploy via `json`
     log_level: str = "INFO"
 
+    # --- docs hybrid search (Stage F) ---
+    docs_pinecone_api_key: SecretStr | None = None
+    docs_opensearch_url: str | None = None  # no credentials in the URL
+    docs_opensearch_auth: SecretStr | None = None  # "user:password"
+    docs_index_prefix: str = "rtdp-docs"
+    docs_build_dir: Path = Path("./_rag_build")  # build side only
+    langsmith_api_key: SecretStr | None = None
+
     # --- derived values ---
+    @field_validator("docs_opensearch_url")
+    @classmethod
+    def no_userinfo_in_opensearch_url(cls, value: str | None) -> str | None:
+        if value and urlsplit(value).username is not None:
+            raise ValueError("docs_opensearch_url must not contain credentials")
+        return value
+
     @field_validator("otel_exporter_otlp_headers", mode="before")
     @classmethod
     def empty_otlp_headers(cls, value: object) -> object:

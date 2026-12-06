@@ -1,0 +1,192 @@
+"""Chunking, versioned build, promote/rollback/retention with fakes (no Pinecone/OpenSearch)."""
+
+import json
+from types import SimpleNamespace
+
+import pytest
+
+pytest.importorskip("langchain_text_splitters")
+pytest.importorskip("opensearchpy")
+
+from rtdp.rag import build as rb  # noqa: E402
+from rtdp.rag.chunk import CHUNK_MAX_CHARS, chunk_sections  # noqa: E402
+from rtdp.rag.parse import Section  # noqa: E402
+from rtdp.rag.store import StoreError, Stores, guarded, meta_metadata  # noqa: E402
+
+
+def row(path, heading, text, source="project"):
+    return (source, path, f"u/{path}", "lic", Section(heading, text))
+
+
+class FakeIndex:
+    def __init__(self):
+        self.ns: dict[str, dict] = {}
+
+    def upsert(self, vectors, namespace):
+        self.ns.setdefault(namespace, {}).update({v["id"]: v for v in vectors})
+
+    def fetch(self, ids, namespace):
+        got = {
+            i: SimpleNamespace(metadata=self.ns[namespace][i]["metadata"])
+            for i in ids
+            if i in self.ns.get(namespace, {})
+        }
+        return SimpleNamespace(vectors=got)
+
+    def describe_index_stats(self):
+        return SimpleNamespace(namespaces={k: {"vector_count": len(v)} for k, v in self.ns.items()})
+
+    def delete(self, delete_all, namespace):
+        self.ns.pop(namespace, None)
+
+
+class FakeIndices:
+    def __init__(self, store):
+        self.store = store
+
+    def exists(self, index):
+        return index in self.store
+
+    def create(self, index, body):
+        self.store[index] = []
+
+    def delete(self, index, ignore_unavailable=False):
+        self.store.pop(index, None)
+
+    def refresh(self, index):
+        pass
+
+
+class FakeOS:
+    def __init__(self):
+        self.docs: dict[str, list] = {}
+        self.indices = FakeIndices(self.docs)
+
+    def count(self, index):
+        return {"count": len(self.docs[index])}
+
+
+def fake_bulk(client, actions, max_retries=0):
+    for a in actions:
+        client.docs[a["_index"]].append(a)
+
+
+class Embedder:
+    def __init__(self):
+        self.calls = 0
+
+    def __call__(self, texts):
+        self.calls += len(texts)
+        return [[float(len(t) % 7 + 1)] * 4 for t in texts]
+
+
+def make():
+    emb = Embedder()
+    return Stores(FakeIndex(), FakeOS(), "rtdp-docs", emb, os_bulk=fake_bulk), emb
+
+
+@pytest.fixture
+def corpus(monkeypatch):
+    rows = [row("a.md", "A", "alpha text"), row("b.md", "B", "beta text")]
+    monkeypatch.setattr(rb, "iter_corpus", lambda *a, **k: iter(rows))
+    return rows
+
+
+def test_chunk_ids_stable_and_dedupe_keeps_occurrences():
+    rows = [row("a.md", "H", "same words here"), row("b.md", "H", "Same  words\nhere")]
+    one, two = chunk_sections(rows), chunk_sections(rows)
+    assert [c.id for c in one] == [c.id for c in two] and len(one) == 1
+    c = one[0]
+    assert c.text == "H\n\nsame words here" and c.occurrence_count == 2
+    assert [o["path"] for o in c.occurrences] == ["a.md", "b.md"]
+
+
+def test_pathological_input_bounded():
+    chunks = chunk_sections([row("x.md", "H", "x" * 50_000)])
+    assert len(chunks) > 1
+    assert all(len(c.text) <= CHUNK_MAX_CHARS + len("H\n\n") for c in chunks)
+    assert max(len(json.dumps(meta_metadata(c))) for c in chunks) < 40_000
+
+
+def test_occurrences_capped():
+    rows = [row(f"{i}.md", "H", "dup") for i in range(30)]
+    (c,) = chunk_sections(rows)
+    assert len(c.occurrences) == 20 and c.occurrence_count == 30
+
+
+def test_version_deterministic_and_content_sensitive():
+    a = chunk_sections([row("a.md", "A", "one"), row("b.md", "B", "two")])
+    assert rb.version_of(a) == rb.version_of(list(reversed(a)))
+    assert rb.version_of(a) != rb.version_of(chunk_sections([row("a.md", "A", "one")]))
+
+
+def test_build_twice_is_noop_and_change_reembeds_only_changed(tmp_path, corpus):
+    stores, emb = make()
+    r1 = rb.build(stores, tmp_path, {}, tmp_path)
+    assert (r1.built, r1.embedded, r1.cached, r1.chunks) == (True, 2, 0, 2)
+    r2 = rb.build(stores, tmp_path, {}, tmp_path)
+    assert (r2.built, r2.version, emb.calls) == (False, r1.version, 2)
+    corpus[1] = row("b.md", "B", "beta changed")
+    r3 = rb.build(stores, tmp_path, {}, tmp_path)
+    assert (r3.built, r3.embedded, r3.cached) == (True, 1, 1) and r3.version != r1.version
+    assert stores.read_meta()["versions"] == [r1.version, r3.version]
+    assert stores.read_meta()["active"] is None  # build never promotes
+
+
+def good_eval(tmp_path, hi=0.9, fts=0.6, bm25=0.7):
+    p = tmp_path / "eval.json"
+    m = {"point": 0.0, "ci95": [0, hi]}
+    p.write_text(
+        json.dumps(
+            {
+                "methods": {
+                    "fts5": {"recall@5": {"point": fts, "ci95": [0, 1]}},
+                    "bm25": {"recall@5": {"point": bm25, "ci95": [0, 1]}},
+                    "hybrid_rerank": {"recall@5": m},
+                }
+            }
+        )
+    )
+    return p
+
+
+def test_guard_refuses_and_accepts(tmp_path, corpus):
+    stores, _ = make()
+    v = rb.build(stores, tmp_path, {}, tmp_path).version
+    with pytest.raises(rb.PromotionRefused, match="0.650.*0.600.*0.700"):
+        rb.promote(stores, good_eval(tmp_path, hi=0.65))
+    assert stores.read_meta()["active"] is None
+    assert rb.promote(stores, good_eval(tmp_path)) == v
+    assert stores.read_meta()["active"] == v
+
+
+def test_promote_rollback_and_retention_keeps_two(tmp_path, corpus):
+    stores, _ = make()
+    ev = good_eval(tmp_path)
+    versions = []
+    for i in range(4):
+        corpus[0] = row("a.md", "A", f"alpha {i}")
+        versions.append(rb.build(stores, tmp_path, {}, tmp_path).version)
+        rb.promote(stores, ev)
+    m = stores.read_meta()
+    assert (m["active"], m["previous"], m["versions"]) == (versions[3], versions[2], versions[2:])
+    assert set(stores.pine_counts()) == {"v" + v for v in versions[2:]} | {"_meta"}
+    assert set(stores.os.docs) == {f"rtdp-docs-v{v}" for v in versions[2:]}
+    assert rb.rollback(stores) == versions[2]
+    assert stores.read_meta()["active"] == versions[2]
+    assert rb.status(stores)["counts"][versions[3]] == {"pinecone": 2, "opensearch": 2}
+
+
+def test_rollback_without_previous_errors(tmp_path, corpus):
+    stores, _ = make()
+    rb.build(stores, tmp_path, {}, tmp_path)
+    with pytest.raises(rb.PromotionRefused, match="no previous"):
+        rb.rollback(stores)
+
+
+def test_credentials_never_in_error_text():
+    url, auth = "https://admin:s3cret-pw@os.example:9200", "admin:s3cret-pw"
+    with pytest.raises(StoreError) as e, guarded("index", "os.example"):
+        raise ConnectionError(f"cannot reach {url} with {auth}")
+    assert "s3cret" not in str(e.value) and "os.example" in str(e.value)
+    assert e.value.__cause__ is None

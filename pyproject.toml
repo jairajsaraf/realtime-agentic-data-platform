@@ -44,6 +44,17 @@ agent = [
     "langchain>=1,<2",
     "langchain-openai>=1,<2",
 ]
+# Opt-in hybrid docs search (Stage F): build side and agent read side. NOT installed by default.
+# pinecone is capped below 7: 7.0.x imports readline at import time (breaks on Windows) and 7.2+ pulls
+# pinecone-plugin-assistant, which caps packaging<25 and would downgrade a locked package.
+# Install with: uv sync --extra rag
+rag = [
+    "langchain-pinecone>=0.2.13,<0.3",
+    "pinecone>=6,<7",
+    "langchain-classic>=1,<2",
+    "langchain-text-splitters>=1,<2",
+    "opensearch-py>=3,<4",
+]
 
 [dependency-groups]
 dev = [
@@ -69,6 +80,7 @@ testpaths = ["tests"]
 addopts = "-q"
 markers = [
     "localstack: integration tests that require a running LocalStack S3 (deselect with -m 'not localstack')",
+    "rag_services: tests that need the OpenSearch container (CI rag-services job)",
 ]
 
 # Supply-chain cooldown for the fast-moving [agent] dependency tree: only versions uploaded before
@@ -84,6 +96,23 @@ langgraph-prebuilt = "2026-10-19T00:00:00Z"
 langgraph-sdk = "2026-10-19T00:00:00Z"
 langsmith = "2026-10-19T00:00:00Z"
 openai = "2026-10-19T00:00:00Z"
+# [rag] extra
+langchain-pinecone = "2026-10-19T00:00:00Z"
+langchain-classic = "2026-10-19T00:00:00Z"
+langchain-text-splitters = "2026-10-19T00:00:00Z"
+opensearch-py = "2026-10-19T00:00:00Z"
+pinecone = "2026-10-19T00:00:00Z"
+simsimd = "2026-10-19T00:00:00Z"
+aiohappyeyeballs = "2026-10-19T00:00:00Z"
+aiohttp = "2026-10-19T00:00:00Z"
+aiosignal = "2026-10-19T00:00:00Z"
+events = "2026-10-19T00:00:00Z"
+frozenlist = "2026-10-19T00:00:00Z"
+multidict = "2026-10-19T00:00:00Z"
+opensearch-protobufs = "2026-10-19T00:00:00Z"
+pinecone-plugin-interface = "2026-10-19T00:00:00Z"
+propcache = "2026-10-19T00:00:00Z"
+yarl = "2026-10-19T00:00:00Z"
 
 [tool.ruff]
 line-length = 100

@@ -259,8 +259,8 @@ coordinates/altitude, nulls, duplicate state keys) from the rows the API returns
 (e.g. adjust an ingest filter); the agent never applies anything. Diagnosis is a **bounded sample**
 (one queried window, capped by the API row limit, over the snapshots queried) and says so.
 
-The agent also has a read-only `search_docs` tool. It uses hybrid retrieval when the `[rag]` extra
-and its keys are set (section N), and keyword search over the shipped docs otherwise (section J).
+The agent also has a read-only `search_docs` tool. It uses hybrid retrieval when the `[rag]` extra,
+its keys and a promoted index version are set (section N), and keyword search over the shipped docs otherwise (section J).
 
 **Counting and ranking:** for "how many aircraft" and "highest/fastest" questions the agent calls
 `summarize_flights`, which pages through `GET /flights` on one pinned snapshot and computes the row
@@ -1622,7 +1622,8 @@ and, for `lexical`, the reason code.
   credits faster than planned, decide then.
 - AWS's Free-plan terms say that using up the credits or reaching the plan's end date (2027-05-06
   for this account) closes the account; check the current terms. Two weeks before either, decide: upgrade the account, or
-  delete the domain. Deleting it moves search to `dense_rerank`; then remove
+  delete the domain. Deleting it moves search to `dense_rerank`, but `rtdp docs-index build|promote|rollback|status` and
+  the `rag-index` workflow then fail, since they need `RTDP_DOCS_OPENSEARCH_URL`; remove
   `RTDP_DOCS_OPENSEARCH_URL` and `RTDP_DOCS_OPENSEARCH_AUTH` from the backends.
 - Watch Pinecone's usage page for embedding tokens and reranks. When reranks run out, results come
   back as `hybrid` until the month resets.

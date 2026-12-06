@@ -37,8 +37,9 @@ that say whether a change helps.
   skipped, and only the `rtdp.agent.retrieval` span's `rerank_skipped` attribute records that.
   `lexical` means the dense leg could not run (no `[rag]` extra, no Pinecone key, a Pinecone error
   or timeout, or no active index version): `search_docs` then runs the ADR 0006 FTS5 search over
-  the tracked docs only. A whole hybrid search is capped at 25 s (`SEARCH_DEADLINE_S`), inside the
-  agent's 60 s per-tool budget. Credentials never reach errors, logs or span attributes.
+  the tracked docs only. One search is capped at 25 s from its start (`SEARCH_DEADLINE_S`); the
+  agent's HTTP calls have a separate per-call timeout (`agent_timeout_seconds`, default 60 s, 30 s
+  in the demo). Credentials never reach errors, logs or span attributes.
 - **Versioned indexes.** A version is a hash of the embedding model id and the sorted chunk ids.
   Each build writes Pinecone namespace `v<version>` and OpenSearch index `<prefix>-v<version>`
   (prefix `rtdp-docs` by default). Pinecone has no alias, so one record in a `_meta` namespace
@@ -63,7 +64,7 @@ that say whether a change helps.
   goes through the existing no-op OpenTelemetry boundary and never carries the query text.
 - **Orchestration.** GitHub Actions runs the manual `rag-index` workflow (fetch, build, eval,
   promote, benchmark) in the `production` environment on `main` only. An Airflow DAG with the same
-  steps runs locally through Compose and is tested in CI; Airflow is never a package dependency and
+  steps except the benchmark runs locally through Compose and is tested in CI; Airflow is never a package dependency and
   does not run on the VM.
 - **CI.** Pinecone Local is end-of-life, so CI covers Pinecone with fakes. The `rag-services` job
   runs a real OpenSearch container with the security plugin off. CI never calls Pinecone, AWS or
@@ -83,7 +84,8 @@ that say whether a change helps.
   the current terms. A domain cannot be stopped,
   only deleted. OpenSearch pricing and whether free-tier hours apply must be checked on AWS's
   pricing page; this record does not state them. Deleting the domain moves search to
-  `dense_rerank`.
+  `dense_rerank`, but the build side (`rtdp docs-index build`, `promote`, `rollback`, `status` and the
+  `rag-index` workflow) then fails, because it needs `RTDP_DOCS_OPENSEARCH_URL`.
 - Pinecone Starter allows 500 reranks a month (60 a minute), shared by the demo and every eval run.
   When it is spent, results come back as `hybrid`. Whether Starter archives an inactive index, and
   how an archived index is restored, is not documented as of writing.

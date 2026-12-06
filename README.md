@@ -246,8 +246,10 @@ Each result reports which path answered it in `retrieval`:
 Results come back in an `untrusted_documents` envelope with a note that the text is data, not
 instructions, and the system prompt tells the model the same. Each document carries its source,
 path, URL, heading and licence, and the system prompt asks the agent to name the file or path
-and heading it used. Windows of one section are merged into one result. A hybrid search is capped at 25 s, inside the agent's
-60 s per-tool budget, and credentials never reach errors, logs or spans.
+and heading it used. Windows of one section are merged into one result. One search is capped at 25 s from its start
+(`SEARCH_DEADLINE_S`); the agent's HTTP calls have a separate per-call timeout
+(`agent_timeout_seconds`, default 60 s, 30 s in the demo). Credentials never reach errors, logs or
+spans.
 
 Indexes are versioned. `rtdp docs-index build` writes a new version without activating it,
 `scripts/retrieval_eval.py` scores that version against FTS5 and BM25 baselines, and `promote`

@@ -21,7 +21,7 @@ RRF_C = 60
 OS_TIMEOUT = 5  # BM25 leg deadline, seconds
 PINE_TIMEOUT = 10  # connect, _meta, dense leg, rerank, licence fetch: each bounded to this
 SEARCH_DEADLINE_S = 25  # hard cap from the start of search(); every step waits min(step, time left)
-# so the whole call stays inside the agent's 60 s per-tool budget.
+# (the agent's HTTP calls have their own per-call timeout, agent_timeout_seconds).
 # ponytail: a timed-out SDK call keeps its worker thread until the SDK returns (no way to cancel a
 # blocking HTTP call); threads are abandoned, not joined. Revisit if stranded threads pile up.
 SOURCES = (None, "project", "aim", "stack")

@@ -20,8 +20,8 @@ MAX_CANDIDATES = 100
 RRF_C = 60
 OS_TIMEOUT = 5  # BM25 leg deadline, seconds
 PINE_TIMEOUT = 10  # connect, _meta, dense leg, rerank, licence fetch: each bounded to this
-# Worst case per call: connect 10 + _meta 10 + legs 10 (dense and BM25 run in parallel) + rerank 10
-# + licence fetch 10 = 50 s, inside the agent's 60 s per-tool budget.
+SEARCH_DEADLINE_S = 25  # hard cap from the start of search(); every step waits min(step, time left)
+# so the whole call stays inside the agent's 60 s per-tool budget.
 # ponytail: a timed-out SDK call keeps its worker thread until the SDK returns (no way to cancel a
 # blocking HTTP call); threads are abandoned, not joined. Revisit if stranded threads pile up.
 SOURCES = (None, "project", "aim", "stack")
@@ -295,9 +295,9 @@ def _timed(fn, *args):
     return fn(*args), (time.perf_counter() - t) * 1000
 
 
-def _done(f, t0: float, limit: float):
-    """Result of future `f`, waiting only until `limit` seconds after `t0`. Raises TimeoutError."""
-    return f.result(timeout=max(0.001, t0 + limit - time.perf_counter()))
+def _done(f, t0: float, limit: float, end: float):
+    """Result of future `f`, waiting until `limit` s after `t0` or the absolute deadline `end`."""
+    return f.result(timeout=max(0.001, min(t0 + limit, end) - time.perf_counter()))
 
 
 def search(settings, query: str, *, limit: int = 5, source: str | None = None) -> dict:
@@ -330,9 +330,11 @@ def search(settings, query: str, *, limit: int = 5, source: str | None = None) -
 
 
 def _search(settings, query, limit, source, pool, sp, t0) -> dict:
+    end = t0 + SEARCH_DEADLINE_S
+
     def pinecone_step(fn, *args, what):
         try:
-            return _done(pool.submit(fn, *args), time.perf_counter(), PINE_TIMEOUT)
+            return _done(pool.submit(fn, *args), time.perf_counter(), PINE_TIMEOUT, end)
         except TimeoutError:
             pass
         raise RagUnavailable(f"Pinecone {what} timed out", "timeout")
@@ -345,7 +347,7 @@ def _search(settings, query, limit, source, pool, sp, t0) -> dict:
     fb = pool.submit(_timed, _bm25, conn, ver, query, source) if conn["os"] is not None else None
     bad = None
     try:
-        dense, ms = _done(fd, t_legs, PINE_TIMEOUT)
+        dense, ms = _done(fd, t_legs, PINE_TIMEOUT, end)
     except TimeoutError:
         bad = ("Pinecone query timed out", "timeout")
     except Exception as exc:
@@ -357,7 +359,7 @@ def _search(settings, query, limit, source, pool, sp, t0) -> dict:
     bm25 = None
     if fb is not None:
         try:  # any OpenSearch failure or timeout leaves the dense-only path
-            bm25, bms = _done(fb, t_legs, OS_TIMEOUT)
+            bm25, bms = _done(fb, t_legs, OS_TIMEOUT, end)
             sp.set_attribute("rtdp.retrieval.ms.bm25", bms)
             sp.set_attribute("rtdp.retrieval.candidates.bm25", len(bm25))
         except Exception:
@@ -369,19 +371,26 @@ def _search(settings, query, limit, source, pool, sp, t0) -> dict:
     want = min(len(fused), limit * 2)  # windows collapse after, so ask for headroom
     ranked, skipped = fused[:want], None
     if fused:
+        tr = time.perf_counter()
         try:
+            if end - tr <= 0:
+                raise TimeoutError
             ranked, rms = _done(
-                pool.submit(_timed, _rerank, conn, ens, query, want),
-                time.perf_counter(),
-                PINE_TIMEOUT,
+                pool.submit(_timed, _rerank, conn, ens, query, want), tr, PINE_TIMEOUT, end
             )
-            sp.set_attribute("rtdp.retrieval.ms.rerank", rms)
         except Exception as exc:  # RerankQuota -> quota; RerankError/timeout/anything -> error
+            rms = (time.perf_counter() - tr) * 1000
             skipped = "quota" if isinstance(exc, RerankQuota) else "error"
             ranked = fused[:want]
             sp.set_attribute("rtdp.retrieval.rerank_skipped", skipped)
+        sp.set_attribute("rtdp.retrieval.ms.rerank", rms)
     final = _collapse(ranked)[:limit]
-    _licences(conn, ver, final)
+    try:  # licence lookup is best effort: on timeout or failure the licence stays None
+        _done(pool.submit(_licences, conn, ver, final), time.perf_counter(), PINE_TIMEOUT, end)
+    except Exception:
+        for d in final:
+            if not d.metadata.get("licence"):
+                d.metadata["licence"] = None
     mode = ("hybrid" if skipped else "hybrid_rerank") if bm25 is not None else "dense_rerank"
     sp.set_attribute("rtdp.retrieval.mode", mode)
     sp.set_attribute("rtdp.retrieval.ms.total", (time.perf_counter() - t0) * 1000)

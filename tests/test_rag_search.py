@@ -224,6 +224,30 @@ def test_slow_rerank_and_slow_bm25_degrade(wire, monkeypatch):
     assert time.perf_counter() - t < 0.9
 
 
+def test_whole_search_bounded_by_deadline(wire, monkeypatch):
+    import time
+
+    monkeypatch.setattr(rs, "SEARCH_DEADLINE_S", 0.5)
+
+    class Slow(FakeInfer):
+        def rerank(self, **kw):
+            time.sleep(2)
+
+    c = wire(["a", "b"], bm25=["b"], infer=Slow())
+    real = c["index"].fetch
+
+    def fetch(ids, namespace, **kw):
+        if namespace != "_meta":
+            time.sleep(2)
+        return real(ids, namespace, **kw)
+
+    c["index"].fetch = fetch
+    t = time.perf_counter()
+    out = rs.search(S, "q")
+    assert time.perf_counter() - t < 1.2
+    assert out["retrieval"] == "hybrid"  # rerank cut by the deadline
+
+
 def test_slow_dense_is_unavailable(wire, monkeypatch):
     import time
 
@@ -373,7 +397,7 @@ def test_span_attributes_without_query_text(wire, spans):
     assert a["rtdp.retrieval.candidates.fused"] == 2
     assert a["rtdp.retrieval.rerank_skipped"] == "quota"
     for k in ("dense", "bm25", "rerank", "total"):
-        assert k == "rerank" or f"rtdp.retrieval.ms.{k}" in a
+        assert f"rtdp.retrieval.ms.{k}" in a
     assert "SECRET-QUERY-TEXT" not in repr(a)
 
 

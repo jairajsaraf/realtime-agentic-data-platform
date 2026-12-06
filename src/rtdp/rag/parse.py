@@ -70,9 +70,9 @@ def _split(text: str, title: str = "") -> list[Section]:
     return [Section(p, body) for p, lines in out if (body := "\n".join(lines).strip())]
 
 
-def parse_md(text: str) -> list[Section]:
+def parse_md(text: str, fallback: str = "") -> list[Section]:
     title, body = _front(text)
-    return _split(_HTML_COMMENT_RE.sub("", body), title)
+    return _split(_HTML_COMMENT_RE.sub("", body), title or fallback)
 
 
 def _clean_prose(chunk: str) -> str:
@@ -89,8 +89,9 @@ def _clean_prose(chunk: str) -> str:
     return _MARKER_RE.sub("", "\n".join(kept) + "\n")
 
 
-def parse_mdx(text: str) -> list[Section]:
+def parse_mdx(text: str, fallback: str = "") -> list[Section]:
     title, text = _front(text)
+    title = title or fallback
     text = _JS_BLOCK_RE.sub("", text)
     out, prose, fence = [], [], None
     for line in text.splitlines():
@@ -173,14 +174,22 @@ def html_to_markdown(html: str) -> str:
 
 
 def parse_html(text: str) -> list[Section]:
-    return _split(html_to_markdown(text))
+    # text before the first heading is the page breadcrumb, not content
+    return [s for s in _split(html_to_markdown(text)) if s.heading_path]
 
 
 _PARSERS = {"md": parse_md, "mdx": parse_mdx, "html": parse_html}
 
 
 def parse_file(path: Path, kind: str) -> list[Section]:
-    return _PARSERS[kind](Path(path).read_text(encoding="utf-8", errors="replace"))
+    path = Path(path)
+    text = path.read_text(encoding="utf-8", errors="replace")
+    if kind == "html":
+        return parse_html(text)
+    # untitled pages get a heading from the file name; a front-matter title or an h1 replaces it
+    stem = path.stem if path.stem != "index" else path.parent.name
+    words = stem.replace("-", " ").replace("_", " ").strip()
+    return _PARSERS[kind](text, words[:1].upper() + words[1:])
 
 
 def _doc_url(entry: dict, rel: str) -> str:

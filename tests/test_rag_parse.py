@@ -175,3 +175,41 @@ def test_iter_corpus_skips_excluded_and_symlinks(tmp_path):
     }  # fmt: skip
     rows = list(iter_corpus(tmp_path, {"stack": [entry]}, tmp_path, {"stack"}))
     assert [r[1] for r in rows] == ["docs/a.md"]
+
+
+def test_untitled_page_gets_filename_heading(tmp_path):
+    from rtdp.rag.parse import parse_file
+
+    (tmp_path / "some-page.mdx").write_text("plain body\n\n## Sub\nx")
+    (tmp_path / "has-h1.md").write_text("# Real\nbody")
+    (tmp_path / "titled-one.md").write_text("---\ntitle: T\n---\nbody")
+    assert [s.heading_path for s in parse_file(tmp_path / "some-page.mdx", "mdx")] == [
+        "Some page",
+        "Some page > Sub",
+    ]
+    assert [s.heading_path for s in parse_file(tmp_path / "has-h1.md", "md")] == ["Real"]
+    assert [s.heading_path for s in parse_file(tmp_path / "titled-one.md", "md")] == ["T"]
+
+
+def test_aim_markup_headings_survive_header_drop():
+    html = (
+        "<body><header><nav><a>Menu</a></nav></header><main><article>"
+        '<h1 class="chapter-title">Chapter 1. Foo</h1><h2 class="section-title">Section 1. Bar</h2>'
+        '<h4 class="paragraph-title">1-1-1. Baz</h4><p>alpha</p></article></main></body>'
+    )
+    assert [(s.heading_path, s.text) for s in parse_html(html)] == [
+        ("Chapter 1. Foo > Section 1. Bar > 1-1-1. Baz", "alpha")
+    ]
+
+
+def test_cli_docs_index_errors(monkeypatch, tmp_path, capsys):
+    from rtdp import cli
+
+    assert cli.main(["docs-index", "fetch", "--build-dir", str(tmp_path), "--only", "bogus"]) == 2
+
+    def boom(*a, **k):
+        raise sources.FetchError("git is not installed")
+
+    monkeypatch.setattr(sources, "fetch_repo", boom)
+    assert cli.main(["docs-index", "fetch", "--build-dir", str(tmp_path), "--only", "stack"]) == 1
+    assert "git is not installed" in capsys.readouterr().err

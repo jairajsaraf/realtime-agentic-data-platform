@@ -14,8 +14,6 @@ from pathlib import Path
 
 import httpx
 
-USER_AGENT = "rtdp-docs-fetch"
-
 
 class FetchError(RuntimeError):
     pass
@@ -55,8 +53,15 @@ def git_commands(entry: dict, url: str | None = None) -> list[list[str]]:
     ]
 
 
+def _git(argv: list[str], cwd: Path) -> subprocess.CompletedProcess:
+    try:
+        return subprocess.run(argv, cwd=cwd, capture_output=True, text=True)
+    except FileNotFoundError as e:
+        raise FetchError("git is not installed") from e
+
+
 def _head(dest: Path) -> str | None:
-    r = subprocess.run(["git", "rev-parse", "HEAD"], cwd=dest, capture_output=True, text=True)
+    r = _git(["git", "rev-parse", "HEAD"], dest)
     return r.stdout.strip() if r.returncode == 0 else None
 
 
@@ -70,8 +75,8 @@ def fetch_repo(entry: dict, build_dir: Path, url: str | None = None) -> Path:
     dest = build_dir / "repos" / entry["name"]
     if dest.is_dir() and _head(dest) == entry["commit"]:
         # already at the pinned commit; the include/exclude set may still have changed
-        argv = git_commands(entry, url)[3]
-        r = subprocess.run(argv, cwd=dest, capture_output=True, text=True)
+        argv = next(a for a in git_commands(entry, url) if a[1] == "sparse-checkout")
+        r = _git(argv, dest)
         if r.returncode:
             raise FetchError(f"{entry['name']}: sparse-checkout failed: {r.stderr.strip()}")
         return dest
@@ -79,7 +84,7 @@ def fetch_repo(entry: dict, build_dir: Path, url: str | None = None) -> Path:
         shutil.rmtree(dest, onexc=_writable_retry)
     dest.mkdir(parents=True)
     for argv in git_commands(entry, url):
-        r = subprocess.run(argv, cwd=dest, capture_output=True, text=True)
+        r = _git(argv, dest)
         if r.returncode:
             raise FetchError(f"{entry['name']}: `{' '.join(argv[:3])}` failed: {r.stderr.strip()}")
     lic = dest / entry["licence_file"]
@@ -90,7 +95,7 @@ def fetch_repo(entry: dict, build_dir: Path, url: str | None = None) -> Path:
 
 
 def _download(url: str) -> bytes:
-    r = httpx.get(url, headers={"User-Agent": USER_AGENT}, timeout=60, follow_redirects=True)
+    r = httpx.get(url, timeout=60, follow_redirects=True)
     r.raise_for_status()
     return r.content
 
@@ -102,7 +107,7 @@ def _fetch_page(page: dict) -> bytes:
         raise FetchError(f"AIM page {page['file']}: download failed: {e}") from e
 
 
-def fetch_aim(aim: dict, build_dir: Path, delay: float = 0.5) -> list[Path]:
+def fetch_aim(aim: dict, build_dir: Path, delay: float = 1.0) -> list[Path]:
     out = []
     for page in aim["pages"]:
         dest = build_dir / "aim" / page["file"]

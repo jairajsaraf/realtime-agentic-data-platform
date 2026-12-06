@@ -340,7 +340,7 @@ def _docs_index_remote(settings: Settings, args: argparse.Namespace) -> int:
         return 2
     cmd = args.docs_command
     try:
-        stores = make_stores(settings)
+        stores = make_stores(settings, build=cmd == "build")
         if cmd == "build":
             r = rb.build(
                 stores,
@@ -361,6 +361,9 @@ def _docs_index_remote(settings: Settings, args: argparse.Namespace) -> int:
             print(f"rolled back to {rb.rollback(stores)}")
         else:
             print(json.dumps(rb.status(stores), indent=2))
+    except rb.RetentionFailed as e:
+        print(str(e), file=sys.stderr)
+        return 3
     except (StoreError, rb.PromotionRefused) as e:
         print(f"{cmd} failed: {e}", file=sys.stderr)
         return 1
@@ -505,7 +508,10 @@ def main(argv: list[str] | None = None) -> int:
     fetch.add_argument("--only", default=None, help="comma list of project,aim,stack")
     bld = docs_sub.add_parser("build", help="Chunk, embed and write a new index version")
     bld.add_argument("--build-dir", default=None, help="fetched corpus dir (default: settings)")
-    prom = docs_sub.add_parser("promote", help="Point the active version at a built one")
+    prom = docs_sub.add_parser(
+        "promote",
+        help="Point the active version at a built one (exit 3: promoted, cleanup failed)",
+    )
     prom.add_argument("--version", default=None, help="default: the newest build")
     prom.add_argument("--eval", required=True, help="retrieval eval JSON for the guard")
     docs_sub.add_parser("rollback", help="Switch back to the previous version")

@@ -9,9 +9,15 @@ pytest.importorskip("langchain_text_splitters")
 pytest.importorskip("opensearchpy")
 
 from rtdp.rag import build as rb  # noqa: E402
-from rtdp.rag.chunk import CHUNK_MAX_CHARS, chunk_sections  # noqa: E402
+from rtdp.rag.chunk import CHUNK_MAX_CHARS, Chunk, chunk_sections  # noqa: E402
 from rtdp.rag.parse import Section  # noqa: E402
-from rtdp.rag.store import StoreError, Stores, guarded, meta_metadata  # noqa: E402
+from rtdp.rag.store import (  # noqa: E402
+    StoreError,
+    Stores,
+    guarded,
+    meta_metadata,
+    upsert_batches,
+)
 
 
 def row(path, heading, text, source="project"):
@@ -190,3 +196,153 @@ def test_credentials_never_in_error_text():
         raise ConnectionError(f"cannot reach {url} with {auth}")
     assert "s3cret" not in str(e.value) and "os.example" in str(e.value)
     assert e.value.__cause__ is None
+    for linked in (e.value.__context__, e.value.__cause__):
+        assert linked is None or "s3cret" not in str(linked)
+    assert "s3cret" not in repr(e.value.__context__)
+
+
+def test_upsert_batches_stay_under_pinecone_limit():
+    worst = Chunk(
+        "i" * 64,
+        "x" * 2400,
+        "project",
+        "p" * 200,
+        "u" * 200,
+        "h" * 1000,
+        "lic",
+        occurrences=[
+            {"source": "s", "path": "p" * 200, "heading_path": "h" * 300, "url": "u" * 200}
+        ]
+        * 20,
+        occurrence_count=20,
+    )
+    recs = [
+        {"id": f"{i}", "values": [0.123456789] * 1024, "metadata": meta_metadata(worst)}
+        for i in range(300)
+    ]
+    batches = list(upsert_batches(recs))
+    assert sum(len(b) for b in batches) == 300
+    assert all(len(b) <= 100 and len(json.dumps(b)) < 2_000_000 for b in batches)
+
+
+def test_heading_capped_in_text_and_metadata():
+    (c,) = chunk_sections([row("a.md", "H" * 5000, "body")])
+    assert len(c.text) < 400 and c.heading_path == "H" * 5000
+    assert len(meta_metadata(c)["heading_path"]) == 1000
+
+
+def test_empty_corpus_refused(tmp_path, monkeypatch):
+    monkeypatch.setattr(rb, "iter_corpus", lambda *a, **k: iter([]))
+    stores, _ = make()
+    with pytest.raises(rb.PromotionRefused, match="no chunks"):
+        rb.build(stores, tmp_path, {}, tmp_path)
+    assert stores.read_meta()["versions"] == []
+
+
+def test_late_embed_failure_keeps_earlier_batches(tmp_path, monkeypatch):
+    rows = [row(f"{i}.md", f"H{i}", f"text {i}") for i in range(96 * 3 + 5)]
+    monkeypatch.setattr(rb, "iter_corpus", lambda *a, **k: iter(rows))
+    stores, emb = make()
+    inner, state = stores.embed, {"n": 0, "fail": True}
+
+    def flaky(texts):
+        state["n"] += 1
+        if state["fail"] and state["n"] == 3:
+            raise ConnectionError("boom")
+        return inner(texts)
+
+    stores.embed = flaky
+    with pytest.raises(StoreError):
+        rb.build(stores, tmp_path, {}, tmp_path)
+    state["fail"] = False
+    emb.calls = 0
+    r = rb.build(stores, tmp_path, {}, tmp_path)
+    assert (r.embedded, r.cached) == (101, 192)
+    assert emb.calls == 101
+
+
+def test_retention_uses_fresh_meta_not_stale_read(tmp_path, corpus):
+    stores, _ = make()
+    ev = good_eval(tmp_path)
+    vs = []
+    for i in range(3):
+        corpus[0] = row("a.md", "A", f"alpha {i}")
+        vs.append(rb.build(stores, tmp_path, {}, tmp_path).version)
+    stale = stores.read_meta()  # active None
+    stores.read_meta = lambda: dict(stale)  # fetch keeps returning stale meta after promote
+    rb.promote(stores, ev, vs[0])
+    assert vs[0] in {k[1:] for k in stores.pine_counts()}
+    assert f"rtdp-docs-v{vs[0]}" in stores.os.docs
+
+
+def test_retention_failure_reports_promoted(tmp_path, corpus, capsys, monkeypatch):
+    stores, _ = make()
+    v = rb.build(stores, tmp_path, {}, tmp_path).version
+
+    def boom(m):
+        raise ConnectionError("https://u:s3cret@host")
+
+    monkeypatch.setattr(stores, "drop_old", boom)
+    with pytest.raises(rb.RetentionFailed) as e:
+        rb.promote(stores, good_eval(tmp_path))
+    assert str(e.value).startswith(f"promoted {v}; retention failed") and "s3cret" not in str(
+        e.value
+    )
+    assert stores.read_meta()["active"] == v
+
+
+def test_promote_missing_eval_is_clear(tmp_path, corpus):
+    stores, _ = make()
+    rb.build(stores, tmp_path, {}, tmp_path)
+    with pytest.raises(rb.PromotionRefused, match="unreadable eval"):
+        rb.promote(stores, tmp_path / "nope.json")
+
+
+def test_noop_build_registers_missing_version(tmp_path, corpus):
+    stores, _ = make()
+    v = rb.build(stores, tmp_path, {}, tmp_path).version
+    stores.write_meta(None, None, [])
+    r = rb.build(stores, tmp_path, {}, tmp_path)
+    assert not r.built and stores.read_meta()["versions"] == [v]
+
+
+def test_make_stores_only_build_creates_index_and_embedder(monkeypatch):
+    import langchain_pinecone
+    import pinecone
+    from pydantic import SecretStr
+
+    from rtdp.rag.store import make_stores
+
+    log = []
+
+    class FakePC:
+        def __init__(self, api_key):
+            pass
+
+        def list_indexes(self):
+            return SimpleNamespace(names=lambda: [])
+
+        def create_index(self, **kw):
+            log.append("create")
+
+        def Index(self, name):  # noqa: N802
+            return FakeIndex()
+
+    class FakeEmb:
+        def __init__(self, **kw):
+            log.append("embeddings")
+            self.embed_documents = lambda t: []
+
+    monkeypatch.setattr(pinecone, "Pinecone", FakePC)
+    monkeypatch.setattr(langchain_pinecone, "PineconeEmbeddings", FakeEmb)
+    s = SimpleNamespace(
+        docs_pinecone_api_key=SecretStr("k"),
+        docs_opensearch_url="http://localhost:9200",
+        docs_opensearch_auth=None,
+        docs_index_prefix="rtdp-docs",
+    )
+    with pytest.raises(StoreError, match="does not exist"):
+        make_stores(s)
+    assert log == []
+    make_stores(s, build=True)
+    assert log == ["create", "embeddings"]

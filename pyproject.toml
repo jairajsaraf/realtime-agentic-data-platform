@@ -45,8 +45,8 @@ agent = [
     "langchain-openai>=1,<2",
 ]
 # Opt-in hybrid docs search (Stage F): build side and agent read side. NOT installed by default.
-# pinecone is capped below 7: 7.0.x imports readline at import time (breaks on Windows) and 7.2+ pulls
-# pinecone-plugin-assistant, which caps packaging<25 and would downgrade a locked package.
+# pinecone is capped below 7: 7.0.0/7.0.1 import readline at import time (fails on Windows); later 7.x
+# pull pinecone-plugin-assistant, which caps packaging<25.
 # Install with: uv sync --extra rag
 rag = [
     "langchain-pinecone>=0.2.13,<0.3",

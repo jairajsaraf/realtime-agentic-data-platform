@@ -11,11 +11,19 @@ from pathlib import Path
 
 from .chunk import EMBED_MODEL, Chunk, chunk_sections
 from .parse import iter_corpus
-from .store import Stores
+from .store import EMBED_BATCH, StoreError, Stores
 
 
 class PromotionRefused(RuntimeError):
     pass
+
+
+class RetentionFailed(RuntimeError):
+    """The pointer moved but cleanup of old versions failed."""
+
+    def __init__(self, version: str, detail: str):
+        super().__init__(f"promoted {version}; retention failed: {detail}")
+        self.version = version
 
 
 @dataclass
@@ -57,6 +65,8 @@ class EmbedCache:
             "INSERT OR REPLACE INTO embeddings VALUES (?,?,?)",
             (chunk_hash, EMBED_MODEL, array("f", vector).tobytes()),
         )
+
+    def commit(self) -> None:
         self.db.commit()
 
     def close(self) -> None:
@@ -68,9 +78,14 @@ def build(
 ) -> BuildResult:
     """Chunk, embed (cache-aware) and write a new version. Does NOT promote."""
     chunks = chunk_sections(iter_corpus(build_dir, manifest, repo_root, only))
+    if not chunks:
+        raise PromotionRefused(f"no chunks found under {build_dir}; run `rtdp docs-index fetch`")
     version = version_of(chunks)
     n = len(chunks)
     if stores.pine_counts().get(f"v{version}") == n and stores.os_count(version) == n:
+        m = stores.read_meta()
+        if version not in m["versions"]:
+            stores.write_meta(m["active"], m["previous"], [*m["versions"], version])
         return BuildResult(version, n, 0, n, 0, False)
     cache = EmbedCache(Path(build_dir) / "embed_cache.sqlite")
     try:
@@ -82,9 +97,12 @@ def build(
                 todo.append(c)
             else:
                 vectors[c.id] = v
-        for c, v in zip(todo, stores.embed_texts([c.text for c in todo]), strict=True):
-            cache.put(c.id, v)
-            vectors[c.id] = v
+        for i in range(0, len(todo), EMBED_BATCH):
+            part = todo[i : i + EMBED_BATCH]
+            for c, v in zip(part, stores.embed_texts([c.text for c in part]), strict=True):
+                cache.put(c.id, v)
+                vectors[c.id] = v
+            cache.commit()  # keep finished batches if a later one fails
     finally:
         cache.close()
     stores.upsert(version, chunks, [vectors[c.id] for c in chunks])
@@ -107,7 +125,7 @@ def guard(eval_data: dict) -> tuple[bool, float, float, float]:
 def promote(stores: Stores, eval_path: Path, version: str | None = None) -> str:
     try:
         ok, hi, fts, bm25 = guard(json.loads(Path(eval_path).read_text(encoding="utf-8")))
-    except (KeyError, IndexError, TypeError, ValueError) as e:
+    except (OSError, KeyError, IndexError, TypeError, ValueError) as e:
         raise PromotionRefused(f"unreadable eval file {eval_path}: {type(e).__name__}") from None
     if not ok:
         raise PromotionRefused(
@@ -119,8 +137,14 @@ def promote(stores: Stores, eval_path: Path, version: str | None = None) -> str:
     if version not in m["versions"]:
         raise PromotionRefused(f"unknown version {version!r}; built: {m['versions']}")
     if version != m["active"]:
-        stores.write_meta(version, m["active"], m["versions"])
-    stores.drop_old()
+        m = {"active": version, "previous": m["active"], "versions": m["versions"]}
+        stores.write_meta(m["active"], m["previous"], m["versions"])
+    try:
+        stores.drop_old(m)
+    except Exception as e:
+        raise RetentionFailed(
+            version, str(e) if isinstance(e, StoreError) else type(e).__name__
+        ) from None
     return version
 
 

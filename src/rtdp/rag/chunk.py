@@ -15,6 +15,7 @@ CHUNK_MAX_OVERLAP_CHARS = 200
 EMBED_MODEL = "llama-text-embed-v2"
 EMBED_DIM = 1024
 MAX_OCCURRENCES = 20
+MAX_HEADING_CHARS = 300
 
 _words = RecursiveCharacterTextSplitter(
     chunk_size=CHUNK_WORDS,
@@ -57,8 +58,11 @@ def chunk_sections(rows) -> list[Chunk]:
     for source, path, url, licence, section in rows:
         for window in _windows(section.text):
             heading = section.heading_path
-            text = f"{heading}\n\n{window}" if heading else window
-            where = {"source": source, "path": path, "heading_path": heading, "url": url}
+            shown = heading
+            if len(shown) > MAX_HEADING_CHARS:
+                shown = shown[: MAX_HEADING_CHARS - 1] + "…"
+            text = f"{shown}\n\n{window}" if heading else window
+            where = {"source": source, "path": path, "heading_path": heading[:300], "url": url}
             first = seen.get(_norm(text))
             if first is not None:
                 first.occurrence_count += 1

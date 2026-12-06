@@ -16,10 +16,12 @@ from .chunk import EMBED_DIM, EMBED_MODEL, Chunk
 META_NS = "_meta"
 META_ID = "active"
 EMBED_BATCH = 96
-UPSERT_BATCH = 100
+UPSERT_BATCH = 100  # hard max records per upsert
+UPSERT_BYTES = 1_500_000  # Pinecone caps a request at 2 MB; stay well under
 _META_VECTOR = [1.0 / EMBED_DIM**0.5] * EMBED_DIM  # cosine rejects zero vectors
 
 INDEX_BODY = {
+    "settings": {"number_of_shards": 1, "number_of_replicas": 0},  # single-node domain
     "mappings": {
         "properties": {
             "text": {"type": "text", "analyzer": "english"},
@@ -29,7 +31,7 @@ INDEX_BODY = {
             "heading_path": {"type": "text", "index": False},
             "url": {"type": "text", "index": False},
         }
-    }
+    },
 }
 
 
@@ -42,8 +44,27 @@ def guarded(op: str, host: str) -> Iterator[None]:
     """Re-raise any failure without its message (it may hold a URL or credentials)."""
     try:
         yield
+        return
     except Exception as exc:
-        raise StoreError(f"{op} failed against {host}: {type(exc).__name__}") from None
+        exc.args = ()  # the original stays in __context__; scrub what it carried
+        exc.__traceback__ = None
+        err = StoreError(f"{op} failed against {host}: {type(exc).__name__}")
+    raise err from None
+
+
+def upsert_batches(recs: list[dict]) -> Iterator[list[dict]]:
+    """Yield batches of at most UPSERT_BATCH records and about UPSERT_BYTES of JSON."""
+    batch: list[dict] = []
+    size = 0
+    for r in recs:
+        n = len(json.dumps(r))
+        if batch and (len(batch) >= UPSERT_BATCH or size + n > UPSERT_BYTES):
+            yield batch
+            batch, size = [], 0
+        batch.append(r)
+        size += n
+    if batch:
+        yield batch
 
 
 def meta_metadata(chunk: Chunk) -> dict:
@@ -52,7 +73,7 @@ def meta_metadata(chunk: Chunk) -> dict:
         "source": chunk.source,
         "path": chunk.path,
         "url": chunk.url,
-        "heading_path": chunk.heading_path,
+        "heading_path": chunk.heading_path[:1000],
         "licence": chunk.licence,
         "text": chunk.text,
         "occurrences": json.dumps(chunk.occurrences),
@@ -104,8 +125,8 @@ class Stores:
             for c, v in zip(chunks, vectors, strict=True)
         ]
         with guarded("upsert", "pinecone"):
-            for i in range(0, len(recs), UPSERT_BATCH):
-                self.pine.upsert(vectors=recs[i : i + UPSERT_BATCH], namespace=f"v{version}")
+            for batch in upsert_batches(recs):
+                self.pine.upsert(vectors=batch, namespace=f"v{version}")
 
     def pine_counts(self) -> dict[str, int]:
         with guarded("stats", "pinecone"):
@@ -158,9 +179,9 @@ class Stores:
                 namespace=META_NS,
             )
 
-    def drop_old(self) -> list[str]:
-        """Retention: keep the last two built versions plus active and previous; delete the rest."""
-        m = self.read_meta()
+    def drop_old(self, m: dict) -> list[str]:
+        """Retention on the meta just written: keep the last two built versions plus active and
+        previous; delete the rest. Takes the meta as an argument so a stale read cannot undo it."""
         keep = set(m["versions"][-2:]) | {v for v in (m["active"], m["previous"]) if v}
         gone = [v for v in m["versions"] if v not in keep]
         for v in gone:
@@ -171,9 +192,11 @@ class Stores:
         return gone
 
 
-def make_stores(settings) -> Stores:
-    """Real Pinecone + OpenSearch clients from Settings; raises StoreError if unconfigured."""
-    from langchain_pinecone import PineconeEmbeddings
+def make_stores(settings, build: bool = False) -> Stores:
+    """Real Pinecone + OpenSearch clients from Settings; raises StoreError if unconfigured.
+
+    Only `build` creates the Pinecone index and the embedder; other commands open the existing
+    index and fail clearly if it is missing."""
     from opensearchpy import OpenSearch, RequestsHttpConnection
     from pinecone import Pinecone, ServerlessSpec
 
@@ -186,23 +209,34 @@ def make_stores(settings) -> Stores:
     auth = settings.docs_opensearch_auth
     user, _, pw = (auth.get_secret_value() if auth else "").partition(":")
     https = url.scheme == "https"
+    name = settings.docs_index_prefix
+    emb = None
     with guarded("connect", "pinecone"):
         pc = Pinecone(api_key=key.get_secret_value())
-        name = settings.docs_index_prefix
-        if name not in pc.list_indexes().names():
+        missing = name not in pc.list_indexes().names()
+        if missing and build:
             pc.create_index(
                 name=name,
                 dimension=EMBED_DIM,
                 metric="cosine",
                 spec=ServerlessSpec(cloud="aws", region="us-east-1"),
             )
-        index = pc.Index(name)
-        emb = PineconeEmbeddings(
-            model=EMBED_MODEL,
-            dimension=EMBED_DIM,
-            pinecone_api_key=key,
-            document_params={"input_type": "passage", "truncate": "END"},
-            query_params={"input_type": "query", "truncate": "END"},
+            missing = False
+        if not missing:
+            index = pc.Index(name)
+        if build:
+            from langchain_pinecone import PineconeEmbeddings
+
+            emb = PineconeEmbeddings(
+                model=EMBED_MODEL,
+                dimension=EMBED_DIM,
+                pinecone_api_key=key,
+                document_params={"input_type": "passage", "truncate": "END"},
+                query_params={"input_type": "query", "truncate": "END"},
+            ).embed_documents
+    if missing:
+        raise StoreError(
+            f"Pinecone index {name!r} does not exist; run `rtdp docs-index build` first"
         )
     host = url.hostname or "opensearch"
     with guarded("connect", host):
@@ -213,4 +247,4 @@ def make_stores(settings) -> Stores:
             verify_certs=https,
             connection_class=RequestsHttpConnection,
         )
-    return Stores(index, client, settings.docs_index_prefix, emb.embed_documents, os_host=host)
+    return Stores(index, client, name, emb, os_host=host)

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable
+from functools import lru_cache
 from typing import TYPE_CHECKING
 
 from ..config import Settings
@@ -72,18 +73,29 @@ def build_llm_client(settings: Settings) -> BaseChatModel:
     )
 
 
+# EU-region accounts need https://eu.api.smith.langchain.com; change this constant.
+# Fixed so no LANGSMITH_ENDPOINT / LANGCHAIN_ENDPOINT env var can redirect the key.
+LANGSMITH_API_URL = "https://api.smith.langchain.com"
+
+
+@lru_cache(maxsize=2)
+def _langsmith_client(api_key: str):
+    from langsmith import Client
+
+    return Client(api_key=api_key, api_url=LANGSMITH_API_URL)
+
+
 def _tracing(settings: Settings):
     """LangSmith tracing context when the key is set; else None (run_agent then forces it off)."""
     key = settings.langsmith_api_key
     if key is None or not key.get_secret_value():
         return None
     try:
-        from langsmith import Client
         from langsmith.run_helpers import tracing_context
 
         return tracing_context(
             enabled=True,
-            client=Client(api_key=key.get_secret_value()),
+            client=_langsmith_client(key.get_secret_value()),
             tags=["rtdp-agent"],
         )
     except Exception as exc:  # tracing must never fail a request; type name only, never the key

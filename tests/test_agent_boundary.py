@@ -142,6 +142,7 @@ def test_docs_rules_catch_violations(tmp_path):
     docs = tmp_path / _DOCS_MODULE
     for src, expect in [
         ("import os\n", "imports 'os'"),
+        ("from ..rag import search\n", None),
         ("from ..query import x\n", "imports '.'"),
         ("import sqlite3\nsqlite3.connect('catalog.db')\n", "connect()"),
         ("import sqlite3\nsqlite3.connect(':memory:', uri=True)\n", "connect()"),

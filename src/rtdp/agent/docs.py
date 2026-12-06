@@ -128,7 +128,9 @@ def search(
         try:
             from ..rag import search as rag_search
         except ImportError as exc:
-            if exc.name is None or not exc.name.startswith(("rtdp", "langchain", "pinecone")):
+            if exc.name is None or not exc.name.startswith(
+                ("langchain", "pinecone", "opensearchpy")
+            ):
                 raise
         else:
             try:
@@ -146,6 +148,8 @@ def _lexical(query: str, limit: int, root: Path | None, source: str | None) -> d
     tokens = re.findall(r"\w+", q)[:32]
     if not tokens:
         raise ValueError("query has no searchable words")
+    if source not in (None, "project", "aim", "stack"):
+        raise ValueError(f"source must be one of project, aim, stack (got {source!r})")
     if source in ("aim", "stack"):
         return _envelope(q, source, "lexical", [], _PROJECT_ONLY_NOTE)
     # Every token is a quoted FTS5 string, so operators (NEAR, AND, *, -, ^, :) are plain words.

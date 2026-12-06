@@ -523,8 +523,8 @@ def test_stream_real_agent_run_calls_search_docs(backend, monkeypatch):
     result = events[i + 1][1]
     assert kinds[i + 1] == "tool_result" and result["ok"] is True
     allowed = {rel for rel, _ in docs.allowed_paths(docs.default_root())}
-    hits = result["data"]["results"]
-    assert hits and all(h["file"] in allowed for h in hits)
+    hits = result["data"]["untrusted_documents"]["documents"]
+    assert hits and all(h["path"] in allowed for h in hits)
     assert any(p["endpoint"] == "agent:search_docs" for p in events[-1][1]["provenance"])
 
 

@@ -13,10 +13,15 @@ from pathlib import Path
 _AGENT_PACKAGE = "rtdp.agent"
 _AGENT_DIR = Path(__file__).resolve().parents[1] / "src" / "rtdp" / "agent"
 
-# rtdp modules outside the agent package the agent may import: config + the telemetry boundary.
+# rtdp modules outside the agent package the agent may import: config, the telemetry boundary,
+# and rtdp.rag (the hybrid docs search; it has its own boundary test, tests/test_rag_boundary.py).
 _ALLOWED_RTDP_IMPORTS = {"rtdp.config", "rtdp.telemetry"}
 # Data-plane packages that must never appear (query/catalog/table/ingest access paths).
 _FORBIDDEN_TOP_LEVEL = {"duckdb", "pyiceberg", "boto3", "pandas", "pandera", "pyarrow"}
+
+
+def _is_rag(module: str) -> bool:
+    return module == "rtdp.rag" or module.startswith("rtdp.rag.")
 
 
 def _imports_of(path: Path) -> set[str]:
@@ -49,7 +54,7 @@ def test_agent_package_respects_api_boundary():
             top = module.partition(".")[0]
             assert top not in _FORBIDDEN_TOP_LEVEL, f"{py.name} imports {module}"
             if top == "rtdp" and not module.startswith(f"{_AGENT_PACKAGE}."):
-                assert module in _ALLOWED_RTDP_IMPORTS, (
+                assert module in _ALLOWED_RTDP_IMPORTS or _is_rag(module), (
                     f"{py.name} imports {module}; only {_ALLOWED_RTDP_IMPORTS} and "
                     f"{_AGENT_PACKAGE}.* are allowed"
                 )
@@ -68,6 +73,9 @@ def test_boundary_check_catches_a_forbidden_import(tmp_path):
 # ---- docs.py: the one module allowed to read files, and only via in-memory SQLite ----
 _DOCS_MODULE = "docs.py"
 _DOCS_ALLOWED_IMPORTS = {"__future__", "functools", "pathlib", "re", "sqlite3", "typing"}
+# Relative imports in docs.py (from the rtdp.agent package): the lazy hybrid search and, for
+# type annotations only, Settings. Anything else (e.g. ..query) is a violation.
+_DOCS_ALLOWED_RELATIVE = {"rag", "config"}
 _FILE_READS = {"open", "read_text", "read_bytes"}
 
 
@@ -86,11 +94,16 @@ def _docs_violations(path: Path, source: str | None = None) -> list[str]:
         if isinstance(node, ast.Import):
             tops = [a.name.partition(".")[0] for a in node.names]
         elif isinstance(node, ast.ImportFrom):
-            tops = ["." if node.level else (node.module or "").partition(".")[0]]
+            rel_ok = node.level == 2 and (node.module or "") in _DOCS_ALLOWED_RELATIVE
+            tops = (
+                ["rtdp.rag" if rel_ok else "."]
+                if node.level
+                else [(node.module or "").partition(".")[0]]
+            )
         for top in tops:
             if not is_docs and top == "sqlite3":
                 found.append(f"{path.name}: imports sqlite3")
-            if is_docs and top not in _DOCS_ALLOWED_IMPORTS:
+            if is_docs and top not in _DOCS_ALLOWED_IMPORTS and top != "rtdp.rag":
                 found.append(f"{path.name}: imports {top!r}")
         if not isinstance(node, ast.Call):
             continue
@@ -135,7 +148,8 @@ def test_docs_rules_catch_violations(tmp_path):
         ("open('x')\n", "calls open"),
         ("p.read_bytes()\n", "calls read_bytes"),
     ]:
-        assert any(expect in v for v in _docs_violations(docs, src)), src
+        found = _docs_violations(docs, src)
+        assert (found == []) if expect is None else any(expect in v for v in found), src
     assert (
         _docs_violations(docs, "import sqlite3\nsqlite3.connect(':memory:')\np.read_text()\n") == []
     )

@@ -8,6 +8,7 @@ environment reads here.
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
@@ -22,6 +23,8 @@ from .tools import (
     load_openapi,
     static_registry,
 )
+
+logger = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
     from langchain_core.language_models import BaseChatModel
@@ -69,6 +72,25 @@ def build_llm_client(settings: Settings) -> BaseChatModel:
     )
 
 
+def _tracing(settings: Settings):
+    """LangSmith tracing context when the key is set; else None (run_agent then forces it off)."""
+    key = settings.langsmith_api_key
+    if key is None or not key.get_secret_value():
+        return None
+    try:
+        from langsmith import Client
+        from langsmith.run_helpers import tracing_context
+
+        return tracing_context(
+            enabled=True,
+            client=Client(api_key=key.get_secret_value()),
+            tags=["rtdp-agent"],
+        )
+    except Exception as exc:  # tracing must never fail a request; type name only, never the key
+        logger.warning("LangSmith tracing disabled: %s", type(exc).__name__)
+        return None
+
+
 def answer_question(
     settings: Settings,
     question: str,
@@ -95,6 +117,7 @@ def answer_question(
             max_rows=settings.agent_max_rows,
             default_limit=settings.api_default_limit,
             max_limit=settings.api_max_limit,
+            docs_settings=settings,
         )
         llm = llm if llm is not None else build_llm_client(settings)
         return run_agent(
@@ -111,6 +134,7 @@ def answer_question(
             history_questions=history_questions,
             gated_tools=gated_tools,
             resume=resume,
+            trace_context=_tracing(settings),
         )
     finally:
         if own_client:

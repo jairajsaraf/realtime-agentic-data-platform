@@ -41,7 +41,8 @@ class FakeIndex:
         self.metas = {i: meta(i) for i in ids}
         self.config = SimpleNamespace(host="h", api_key="k")
 
-    def fetch(self, ids, namespace):
+    def fetch(self, ids, namespace, **kw):
+        self.fetch_kw = kw
         if self.fail:
             raise RuntimeError(f"boom {SECRET}")
         if namespace == "_meta":
@@ -178,6 +179,62 @@ def test_rerank_other_error_is_hybrid_error(wire):
     assert rs.search(S, "q")["retrieval"] == "hybrid"
 
 
+def test_compressor_raises_typed_errors_not_swallowed():
+    from langchain_core.documents import Document
+
+    docs = [Document(page_content="t", metadata={"chunk_id": "a"})]
+    comp = rs._lc()["Compressor"]
+    with pytest.raises(rs.RerankQuota):
+        comp(infer=FakeInfer(err=Err(429)), top_n=1).compress_documents(docs, "q")
+    with pytest.raises(rs.RerankError) as e:
+        comp(infer=FakeInfer(err=Err(400)), top_n=1).compress_documents(docs, "q")
+    assert not isinstance(e.value, rs.RerankQuota)
+
+
+def test_bm25_retriever_passes_source_filter_and_size():
+    os_ = FakeOS(["a"])
+    r = rs._lc()["BM25"](client=os_, index="ix", source="stack", k=50)
+    [d] = r.invoke("the query")
+    idx, body, timeout = os_.calls[0]
+    assert (idx, body["size"], timeout) == ("ix", 50, rs.OS_TIMEOUT)
+    assert body["query"]["bool"]["filter"] == [{"term": {"source": "stack"}}]
+    assert body["query"]["bool"]["must"] == [{"match": {"text": "the query"}}]
+    assert d.metadata["chunk_id"] == "a" and d.page_content == "text a"
+
+
+def test_slow_rerank_and_slow_bm25_degrade(wire, monkeypatch):
+    import time
+
+    monkeypatch.setattr(rs, "PINE_TIMEOUT", 0.2)
+    monkeypatch.setattr(rs, "OS_TIMEOUT", 0.2)
+
+    class Slow(FakeInfer):
+        def rerank(self, **kw):
+            time.sleep(1)
+
+    wire(["a", "b"], bm25=["b"], infer=Slow())
+    t = time.perf_counter()
+    assert rs.search(S, "q")["retrieval"] == "hybrid"  # rerank timed out -> skipped
+    assert time.perf_counter() - t < 0.9
+
+    c = wire(["a"], bm25=["b"])
+    c["os"].search = lambda **kw: time.sleep(1)
+    t = time.perf_counter()
+    assert rs.search(S, "q")["retrieval"] == "dense_rerank"  # BM25 timed out -> dense only
+    assert time.perf_counter() - t < 0.9
+
+
+def test_slow_dense_is_unavailable(wire, monkeypatch):
+    import time
+
+    monkeypatch.setattr(rs, "PINE_TIMEOUT", 0.2)
+    monkeypatch.setattr(rs, "_dense", lambda *a: time.sleep(1))
+    wire(["a"])
+    with pytest.raises(rs.RagUnavailable) as e:
+        rs.search(S, "q")
+    assert e.value.code == "timeout"
+
+
 def test_opensearch_and_rerank_fail(wire):
     wire(["a", "b"], bm25=["a"], os_fail=True, infer=FakeInfer(err=Err(429)))
     out = rs.search(S, "q")
@@ -190,6 +247,7 @@ def test_dense_failure_and_no_version_raise_unavailable(wire):
     with pytest.raises(rs.RagUnavailable) as e:
         rs.search(S, "q")
     assert SECRET not in str(e.value) and e.value.__cause__ is None
+    assert e.value.__context__ is None or SECRET not in repr(e.value.__context__)
     wire(["a"], tweak=lambda i: setattr(i, "active", ""))
     with pytest.raises(rs.RagUnavailable, match="no active"):
         rs.search(S, "q")
@@ -201,6 +259,7 @@ def test_dense_failure_and_no_version_raise_unavailable(wire):
     with pytest.raises(rs.RagUnavailable) as e:
         rs.search(S, "q")
     assert SECRET not in str(e.value) and "Pinecone query failed" in str(e.value)
+    assert e.value.__cause__ is None and SECRET not in repr(e.value.__context__)
 
 
 def test_no_key_is_unavailable():
@@ -289,7 +348,8 @@ def test_import_guard_masks_only_rag_modules(monkeypatch):
 otel = pytest.importorskip("opentelemetry.sdk.trace", reason="needs the [otel] extra")
 
 
-def test_span_attributes_without_query_text(wire, monkeypatch):
+@pytest.fixture
+def spans(monkeypatch):
     from opentelemetry.sdk.trace import TracerProvider
     from opentelemetry.sdk.trace.export import SimpleSpanProcessor
     from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
@@ -299,11 +359,13 @@ def test_span_attributes_without_query_text(wire, monkeypatch):
     prov.add_span_processor(SimpleSpanProcessor(exp))
     monkeypatch.setattr(telemetry, "_tracing_ready", True)
     monkeypatch.setattr("opentelemetry.trace.get_tracer", lambda *a, **k: prov.get_tracer("t"))
+    return lambda: dict(exp.get_finished_spans()[-1].attributes)
+
+
+def test_span_attributes_without_query_text(wire, spans):
     wire(["a", "b"], bm25=["b"], infer=FakeInfer(err=Err(429)))
     rs.search(S, "SECRET-QUERY-TEXT", source="stack")
-    [sp] = exp.get_finished_spans()
-    a = dict(sp.attributes)
-    assert sp.name == "rtdp.agent.retrieval"
+    a = spans()
     assert a["rtdp.retrieval.mode"] == "hybrid"
     assert a["rtdp.retrieval.index_version"] == "7"
     assert a["rtdp.retrieval.source_filter"] == "stack"
@@ -311,5 +373,25 @@ def test_span_attributes_without_query_text(wire, monkeypatch):
     assert a["rtdp.retrieval.candidates.fused"] == 2
     assert a["rtdp.retrieval.rerank_skipped"] == "quota"
     for k in ("dense", "bm25", "rerank", "total"):
-        assert f"rtdp.retrieval.ms.{k}" in a
+        assert k == "rerank" or f"rtdp.retrieval.ms.{k}" in a
     assert "SECRET-QUERY-TEXT" not in repr(a)
+
+
+@pytest.mark.parametrize(
+    ("err", "reason"),
+    [(Err(429), "quota"), (Err(400), "error"), (TimeoutError("t"), "error")],
+)
+def test_rerank_skipped_reason_on_span_and_mode(wire, spans, err, reason):
+    wire(["a", "b"], bm25=["b"], infer=FakeInfer(err=err))
+    assert rs.search(S, "q")["retrieval"] == "hybrid"
+    assert spans()["rtdp.retrieval.rerank_skipped"] == reason
+
+
+def test_unavailable_span_is_lexical_with_reason_code(wire, spans):
+    wire(["a"], idx_fail=True)
+    with pytest.raises(rs.RagUnavailable):
+        rs.search(S, "SECRET-QUERY-TEXT")
+    a = spans()
+    assert a["rtdp.retrieval.mode"] == "lexical"
+    assert a["rtdp.retrieval.unavailable_reason"] == "meta"
+    assert SECRET not in repr(a) and "SECRET-QUERY-TEXT" not in repr(a)

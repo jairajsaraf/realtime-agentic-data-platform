@@ -161,9 +161,10 @@ class Stores:
             self.os.indices.delete(index=self.os_index(version), ignore_unavailable=True)
 
     # --- _meta pointer ---
-    def read_meta(self) -> dict:
+    def read_meta(self, **fetch_kw) -> dict:
+        """`fetch_kw` goes to Index.fetch (the search side passes `_request_timeout`)."""
         with guarded("fetch _meta", "pinecone"):
-            vecs = self.pine.fetch(ids=[META_ID], namespace=META_NS).vectors
+            vecs = self.pine.fetch(ids=[META_ID], namespace=META_NS, **fetch_kw).vectors
         md = dict(vecs[META_ID].metadata) if META_ID in vecs else {}
         return {
             "active": md.get("active") or None,
@@ -192,12 +193,27 @@ class Stores:
         return gone
 
 
+def _os_client(url: str, auth: str | None):
+    """OpenSearch client, basic auth (`auth` = "user:password"); shared with search.py."""
+    from opensearchpy import OpenSearch, RequestsHttpConnection
+
+    u = urlsplit(url)
+    https = u.scheme == "https"
+    user, _, pw = (auth or "").partition(":")
+    return OpenSearch(
+        hosts=[{"host": u.hostname or "opensearch", "port": u.port or (443 if https else 80)}],
+        http_auth=(user, pw) if auth else None,
+        use_ssl=https,
+        verify_certs=https,
+        connection_class=RequestsHttpConnection,
+    )
+
+
 def make_stores(settings, build: bool = False) -> Stores:
     """Real Pinecone + OpenSearch clients from Settings; raises StoreError if unconfigured.
 
     Only `build` creates the Pinecone index and the embedder; other commands open the existing
     index and fail clearly if it is missing."""
-    from opensearchpy import OpenSearch, RequestsHttpConnection
     from pinecone import Pinecone, ServerlessSpec
 
     if not (settings.docs_pinecone_api_key and settings.docs_opensearch_url):
@@ -207,8 +223,6 @@ def make_stores(settings, build: bool = False) -> Stores:
     key = settings.docs_pinecone_api_key
     url = urlsplit(settings.docs_opensearch_url)
     auth = settings.docs_opensearch_auth
-    user, _, pw = (auth.get_secret_value() if auth else "").partition(":")
-    https = url.scheme == "https"
     name = settings.docs_index_prefix
     emb = None
     with guarded("connect", "pinecone"):
@@ -240,11 +254,5 @@ def make_stores(settings, build: bool = False) -> Stores:
         )
     host = url.hostname or "opensearch"
     with guarded("connect", host):
-        client = OpenSearch(
-            hosts=[{"host": host, "port": url.port or (443 if https else 80)}],
-            http_auth=(user, pw) if auth else None,
-            use_ssl=https,
-            verify_certs=https,
-            connection_class=RequestsHttpConnection,
-        )
+        client = _os_client(settings.docs_opensearch_url, auth.get_secret_value() if auth else None)
     return Stores(index, client, name, emb, os_host=host)

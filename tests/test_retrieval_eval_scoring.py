@@ -364,8 +364,9 @@ def test_bad_methods_flag(tmp_path):
 
 def test_fts5_runner_ranks_over_chunks():
     chunk = lambda i, t, s="project": SimpleNamespace(  # noqa: E731
-        id=i, text=t, source=s, path=f"{i}.md", heading_path="H", occurrences=[]
-    )
+        id=i, text=t, source=s, source_group=s.partition("/")[0], path=f"{i}.md",
+        heading_path="H", occurrences=[],
+    )  # fmt: skip
     run = ev.fts5_runner(
         [chunk("a", "iceberg snapshot time travel"), chunk("b", "radio contact airspace", "aim")]
     )
@@ -373,6 +374,22 @@ def test_fts5_runner_ranks_over_chunks():
     assert hits[0][0]["chunk_id"] == "a" and hits[0][1] > 0 and "search" in t
     assert [h[0]["chunk_id"] for h in run("airspace radio", "aim")[0]] == ["b"]
     assert run("???", None)[0] == []
+
+
+def test_fts5_runner_stack_filter_matches_stack_sources():
+    chunk = lambda i, t, s: SimpleNamespace(  # noqa: E731
+        id=i, text=t, source=s, source_group=s.partition("/")[0], path=f"{i}.md",
+        heading_path="H", occurrences=[],
+    )  # fmt: skip
+    run = ev.fts5_runner(
+        [chunk("a", "duckdb parquet scan", "stack/duckdb"), chunk("b", "parquet", "aim")]
+    )
+    assert [h[0]["chunk_id"] for h in run("parquet", "stack")[0]] == ["a"]
+
+
+def test_heading_cap_matches_chunk():
+    chunk_mod = pytest.importorskip("rtdp.rag.chunk")
+    assert ev.MAX_HEADING_CHARS == chunk_mod.MAX_HEADING_CHARS
 
 
 # ------------------------------------------------------------------ dense / hybrid runners (fakes)
@@ -529,3 +546,25 @@ def test_render_table_includes_recorded_retrieval_rows():
         helpers._metrics(retrieval_eval=toy_eval(), retrieval_bench=toy_bench())
     )
     assert "| Retrieval, fts5 |" in both and "| Retrieval, ANN benchmark |" in both
+
+
+def test_main_scores_the_build_dir_version(tmp_path, monkeypatch):
+    pytest.importorskip("langchain_text_splitters")
+    from rtdp.rag import build as rb
+    from rtdp.rag import parse
+    from rtdp.rag.chunk import chunk_sections
+
+    rows = [("project", "a.md", "a.md", "project", parse.Section("H", "one two"))]
+    monkeypatch.setattr(parse, "iter_corpus", lambda *a, **k: iter(rows))
+    seen = {}
+
+    def fake_pinecone_runners(settings, chunk_map, methods, throttle, version=None, **kw):
+        seen["version"] = version
+        return {"dense": RUNNERS["fts5"]}, version, {"os": None}
+
+    monkeypatch.setattr(ev, "pinecone_runners", fake_pinecone_runners)
+    code, out = run_main(tmp_path, "--methods", "dense", "--build-dir", str(tmp_path))
+    assert code == 0
+    expected = rb.version_of(chunk_sections(rows))
+    assert seen["version"] == expected
+    assert json.loads(out.read_text())["index_version"] == expected

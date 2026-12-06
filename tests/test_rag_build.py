@@ -12,10 +12,12 @@ from rtdp.rag import build as rb  # noqa: E402
 from rtdp.rag.chunk import CHUNK_MAX_CHARS, Chunk, chunk_sections  # noqa: E402
 from rtdp.rag.parse import Section  # noqa: E402
 from rtdp.rag.store import (  # noqa: E402
+    INDEX_BODY,
     StoreError,
     Stores,
     guarded,
     meta_metadata,
+    os_doc,
     upsert_batches,
 )
 
@@ -351,6 +353,56 @@ def test_promote_refuses_eval_of_another_version(tmp_path, corpus):
     stores, _ = make()
     v = rb.build(stores, tmp_path, {}, tmp_path).version
     with pytest.raises(rb.PromotionRefused, match="eval scored version 'old'"):
+        rb.promote(stores, good_eval(tmp_path, "old"), v)
+    with pytest.raises(rb.PromotionRefused, match="unknown version 'old'"):
         rb.promote(stores, good_eval(tmp_path, "old"))
     assert stores.read_meta()["active"] is None
-    assert rb.promote(stores, good_eval(tmp_path, v)) == v
+    assert rb.promote(stores, good_eval(tmp_path, v)) == v  # default: the version the eval scored
+
+
+def test_stack_chunks_carry_source_group_in_both_stores():
+    (c,) = chunk_sections([row("d.md", "H", "duckdb text", source="stack/duckdb")])
+    assert c.source == "stack/duckdb" and c.source_group == "stack"
+    assert meta_metadata(c)["source_group"] == "stack"
+    assert os_doc(c, "ix")["source_group"] == "stack"
+    assert INDEX_BODY["mappings"]["properties"]["source_group"] == {"type": "keyword"}
+
+
+def test_version_changes_with_url_or_licence():
+    base = row("a.md", "A", "one")
+    other_url = ("project", "a.md", "u/other", "lic", Section("A", "one"))
+    other_lic = ("project", "a.md", "u/a.md", "MIT", Section("A", "one"))
+    v = rb.version_of(chunk_sections([base]))
+    assert v != rb.version_of(chunk_sections([other_url]))
+    assert v != rb.version_of(chunk_sections([other_lic]))
+
+
+class LaggyIndex(FakeIndex):
+    """Namespace counts lag behind the upserts for `lag` stats calls."""
+
+    def __init__(self, lag):
+        super().__init__()
+        self.lag = lag
+
+    def describe_index_stats(self):
+        if self.lag > 0:
+            self.lag -= 1
+            return SimpleNamespace(namespaces={})
+        return super().describe_index_stats()
+
+
+def test_build_waits_for_pinecone_visibility_before_writing_meta(tmp_path, corpus, monkeypatch):
+    stores = Stores(LaggyIndex(2), FakeOS(), "rtdp-docs", Embedder(), os_bulk=fake_bulk)
+    monkeypatch.setattr(rb.time, "sleep", lambda s: None)
+    r = rb.build(stores, tmp_path, {}, tmp_path)
+    assert stores.read_meta()["versions"] == [r.version]
+
+
+def test_build_fails_without_meta_when_never_visible(tmp_path, corpus, monkeypatch):
+    stores = Stores(LaggyIndex(10**9), FakeOS(), "rtdp-docs", Embedder(), os_bulk=fake_bulk)
+    ticks = iter(range(0, 10**6, 50))
+    monkeypatch.setattr(rb.time, "sleep", lambda s: None)
+    monkeypatch.setattr(rb.time, "monotonic", lambda: next(ticks))
+    with pytest.raises(StoreError, match="did not reach 2 vectors"):
+        rb.build(stores, tmp_path, {}, tmp_path)
+    assert stores.read_meta()["versions"] == []

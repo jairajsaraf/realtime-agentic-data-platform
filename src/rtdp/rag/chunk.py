@@ -40,6 +40,11 @@ class Chunk:
     occurrences: list[dict] = field(default_factory=list)
     occurrence_count: int = 1
 
+    @property
+    def source_group(self) -> str:
+        """project | aim | stack: the search filter vocabulary (`stack/<name>` -> `stack`)."""
+        return self.source.partition("/")[0]
+
 
 def _norm(text: str) -> str:
     return re.sub(r"\s+", " ", text.lower()).strip()
@@ -62,7 +67,12 @@ def chunk_sections(rows) -> list[Chunk]:
             if len(shown) > MAX_HEADING_CHARS:
                 shown = shown[: MAX_HEADING_CHARS - 1] + "…"
             text = f"{shown}\n\n{window}" if heading else window
-            where = {"source": source, "path": path, "heading_path": heading[:300], "url": url}
+            where = {
+                "source": source,
+                "path": path,
+                "heading_path": heading[:MAX_HEADING_CHARS],
+                "url": url,
+            }
             first = seen.get(_norm(text))
             if first is not None:
                 first.occurrence_count += 1

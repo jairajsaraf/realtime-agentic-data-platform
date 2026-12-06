@@ -7,6 +7,7 @@ Must not import rtdp.query, the catalog, pyiceberg, duckdb, boto3, ingest, maint
 
 from __future__ import annotations
 
+import contextvars
 import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
@@ -92,7 +93,7 @@ def _lc() -> dict[str, Any]:
         ) -> list[Document]:
             bool_q: dict = {"must": [{"match": {"text": query}}]}
             if self.source:
-                bool_q["filter"] = [{"term": {"source": self.source}}]
+                bool_q["filter"] = [{"term": {"source_group": self.source}}]
             res = self.client.search(
                 index=self.index,
                 body={"size": self.k, "query": {"bool": bool_q}},
@@ -221,7 +222,7 @@ def _dense(conn: dict, ver: str, query: str, source: str | None) -> list:
     )
     kw: dict = {"k": LEG_K}
     if source:
-        kw["filter"] = {"source": {"$eq": source}}
+        kw["filter"] = {"source_group": {"$eq": source}}
     docs = vs.as_retriever(search_kwargs=kw).invoke(query)
     for d in docs:
         d.metadata["chunk_id"] = d.id  # PineconeVectorStore keeps the vector id on Document.id
@@ -290,6 +291,11 @@ def _licences(conn: dict, ver: str, docs: list) -> None:
         d.metadata["licence"] = (dict(v.metadata).get("licence") if v else None) or "unknown"
 
 
+def _submit(pool, fn, *args):
+    """pool.submit in a copy of the caller's context, so tracing_context(enabled=False) holds."""
+    return pool.submit(contextvars.copy_context().run, fn, *args)
+
+
 def _timed(fn, *args):
     t = time.perf_counter()
     return fn(*args), (time.perf_counter() - t) * 1000
@@ -334,7 +340,7 @@ def _search(settings, query, limit, source, pool, sp, t0) -> dict:
 
     def pinecone_step(fn, *args, what):
         try:
-            return _done(pool.submit(fn, *args), time.perf_counter(), PINE_TIMEOUT, end)
+            return _done(_submit(pool, fn, *args), time.perf_counter(), PINE_TIMEOUT, end)
         except TimeoutError:
             pass
         raise RagUnavailable(f"Pinecone {what} timed out", "timeout")
@@ -343,8 +349,8 @@ def _search(settings, query, limit, source, pool, sp, t0) -> dict:
     ver = pinecone_step(_active_version, conn, what="_meta read")
     sp.set_attribute("rtdp.retrieval.index_version", ver)
     t_legs = time.perf_counter()
-    fd = pool.submit(_timed, _dense, conn, ver, query, source)
-    fb = pool.submit(_timed, _bm25, conn, ver, query, source) if conn["os"] is not None else None
+    fd = _submit(pool, _timed, _dense, conn, ver, query, source)
+    fb = _submit(pool, _timed, _bm25, conn, ver, query, source) if conn["os"] is not None else None
     bad = None
     try:
         dense, ms = _done(fd, t_legs, PINE_TIMEOUT, end)
@@ -376,7 +382,7 @@ def _search(settings, query, limit, source, pool, sp, t0) -> dict:
             if end - tr <= 0:
                 raise TimeoutError
             ranked, rms = _done(
-                pool.submit(_timed, _rerank, conn, ens, query, want), tr, PINE_TIMEOUT, end
+                _submit(pool, _timed, _rerank, conn, ens, query, want), tr, PINE_TIMEOUT, end
             )
         except Exception as exc:  # RerankQuota -> quota; RerankError/timeout/anything -> error
             rms = (time.perf_counter() - tr) * 1000
@@ -386,7 +392,7 @@ def _search(settings, query, limit, source, pool, sp, t0) -> dict:
         sp.set_attribute("rtdp.retrieval.ms.rerank", rms)
     final = _collapse(ranked)[:limit]
     try:  # licence lookup is best effort: on timeout or failure the licence stays None
-        _done(pool.submit(_licences, conn, ver, final), time.perf_counter(), PINE_TIMEOUT, end)
+        _done(_submit(pool, _licences, conn, ver, final), time.perf_counter(), PINE_TIMEOUT, end)
     except Exception:
         for d in final:
             if not d.metadata.get("licence"):

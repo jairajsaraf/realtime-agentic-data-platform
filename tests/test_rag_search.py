@@ -145,10 +145,10 @@ def test_envelope_and_clamps(wire):
 def test_source_filter_both_legs(wire):
     c = wire(["a"], bm25=["a"])
     out = rs.search(S, "q", source="aim")
-    assert c["index"].queries[0]["filter"] == {"source": {"$eq": "aim"}}
+    assert c["index"].queries[0]["filter"] == {"source_group": {"$eq": "aim"}}
     assert c["index"].queries[0]["namespace"] == "v7" and c["index"].queries[0]["top_k"] == 50
     idx, body, timeout = c["os"].calls[0]
-    assert body["query"]["bool"]["filter"] == [{"term": {"source": "aim"}}]
+    assert body["query"]["bool"]["filter"] == [{"term": {"source_group": "aim"}}]
     assert body["size"] == 50 and idx == "rtdp-docs-v7" and timeout == rs.OS_TIMEOUT
     assert out["source_filter"] == "aim"
 
@@ -197,7 +197,7 @@ def test_bm25_retriever_passes_source_filter_and_size():
     [d] = r.invoke("the query")
     idx, body, timeout = os_.calls[0]
     assert (idx, body["size"], timeout) == ("ix", 50, rs.OS_TIMEOUT)
-    assert body["query"]["bool"]["filter"] == [{"term": {"source": "stack"}}]
+    assert body["query"]["bool"]["filter"] == [{"term": {"source_group": "stack"}}]
     assert body["query"]["bool"]["must"] == [{"match": {"text": "the query"}}]
     assert d.metadata["chunk_id"] == "a" and d.page_content == "text a"
 
@@ -419,3 +419,32 @@ def test_unavailable_span_is_lexical_with_reason_code(wire, spans):
     assert a["rtdp.retrieval.mode"] == "lexical"
     assert a["rtdp.retrieval.unavailable_reason"] == "meta"
     assert SECRET not in repr(a) and "SECRET-QUERY-TEXT" not in repr(a)
+
+
+def test_pool_tasks_run_in_the_callers_context(monkeypatch):
+    import contextvars
+    from concurrent.futures import ThreadPoolExecutor
+
+    var = contextvars.ContextVar("v", default="unset")
+    var.set("caller")
+    pool = ThreadPoolExecutor(1)
+    try:
+        assert rs._submit(pool, var.get).result() == "caller"
+        assert rs._submit(pool, var.get).result() == "caller"  # a fresh copy per task
+    finally:
+        pool.shutdown()
+
+
+def test_tracing_off_in_caller_stays_off_in_pool_thread(monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+
+    from langsmith import tracing_context
+    from langsmith.utils import tracing_is_enabled
+
+    monkeypatch.setenv("LANGSMITH_TRACING", "true")
+    pool = ThreadPoolExecutor(1)
+    try:
+        with tracing_context(enabled=False):
+            assert rs._submit(pool, tracing_is_enabled).result() is False
+    finally:
+        pool.shutdown()

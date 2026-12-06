@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import sqlite3
+import time
 from array import array
 from dataclasses import dataclass
 from pathlib import Path
@@ -36,10 +37,31 @@ class BuildResult:
     built: bool
 
 
+VISIBLE_TIMEOUT_S = 120
+VISIBLE_POLL_S = 2
+
+
 def version_of(chunks: list[Chunk]) -> str:
-    return hashlib.sha256(
-        (EMBED_MODEL + "\n".join(sorted(c.id for c in chunks))).encode()
-    ).hexdigest()[:12]
+    """Hash of the chunk ids plus the stored metadata, so a url or licence fix is a new version."""
+    rows = sorted(
+        "|".join((c.id, c.url, c.licence, c.heading_path, c.source, c.path, c.source_group))
+        for c in chunks
+    )
+    return hashlib.sha256((EMBED_MODEL + "\n".join(rows)).encode()).hexdigest()[:12]
+
+
+def wait_visible(
+    stores: Stores, version: str, n: int, *, timeout=VISIBLE_TIMEOUT_S, sleep=time.sleep,
+    clock=time.monotonic,
+) -> None:  # fmt: skip
+    """Block until Pinecone reports n vectors for the version (it is eventually consistent)."""
+    end = clock() + timeout
+    while stores.pine_counts().get(f"v{version}") != n:
+        if clock() >= end:
+            raise StoreError(
+                f"Pinecone namespace v{version} did not reach {n} vectors within {timeout}s"
+            )
+        sleep(VISIBLE_POLL_S)
 
 
 class EmbedCache:
@@ -106,7 +128,10 @@ def build(
     finally:
         cache.close()
     stores.upsert(version, chunks, [vectors[c.id] for c in chunks])
-    stores.rebuild_os(version, chunks)
+    stores.rebuild_os(version, chunks)  # refreshes the index
+    if stores.os_count(version) != n:
+        raise StoreError(f"OpenSearch index for v{version} does not hold {n} documents")
+    wait_visible(stores, version, n)
     m = stores.read_meta()
     if version not in m["versions"]:
         stores.write_meta(m["active"], m["previous"], [*m["versions"], version])
@@ -135,7 +160,7 @@ def promote(stores: Stores, eval_path: Path, version: str | None = None) -> str:
             f"(fts5 {fts:.3f}, bm25 {bm25:.3f})"
         )
     m = stores.read_meta()
-    version = version or (m["versions"][-1] if m["versions"] else None)
+    version = version or scored
     if version not in m["versions"]:
         raise PromotionRefused(f"unknown version {version!r}; built: {m['versions']}")
     if scored != version:

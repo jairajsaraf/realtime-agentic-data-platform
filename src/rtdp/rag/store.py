@@ -26,6 +26,7 @@ INDEX_BODY = {
         "properties": {
             "text": {"type": "text", "analyzer": "english"},
             "source": {"type": "keyword"},
+            "source_group": {"type": "keyword"},
             "path": {"type": "keyword"},
             "chunk_id": {"type": "keyword"},
             "heading_path": {"type": "text", "index": False},
@@ -71,6 +72,7 @@ def meta_metadata(chunk: Chunk) -> dict:
     """Pinecone metadata allows only scalars and string lists, so occurrences become JSON."""
     return {
         "source": chunk.source,
+        "source_group": chunk.source_group,
         "path": chunk.path,
         "url": chunk.url,
         "heading_path": chunk.heading_path[:1000],
@@ -88,6 +90,7 @@ def os_doc(chunk: Chunk, index: str) -> dict:
         "chunk_id": chunk.id,
         "text": chunk.text,
         "source": chunk.source,
+        "source_group": chunk.source_group,
         "path": chunk.path,
         "heading_path": chunk.heading_path,
         "url": chunk.url,

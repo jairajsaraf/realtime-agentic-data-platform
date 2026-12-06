@@ -512,7 +512,7 @@ def main(argv: list[str] | None = None) -> int:
         "promote",
         help="Point the active version at a built one (exit 3: promoted, cleanup failed)",
     )
-    prom.add_argument("--version", default=None, help="default: the newest build")
+    prom.add_argument("--version", default=None, help="default: the version the eval scored")
     prom.add_argument("--eval", required=True, help="retrieval eval JSON for the guard")
     docs_sub.add_parser("rollback", help="Switch back to the previous version")
     docs_sub.add_parser("status", help="Show active/previous versions and record counts")

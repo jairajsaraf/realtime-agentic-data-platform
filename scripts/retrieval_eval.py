@@ -34,6 +34,11 @@ from pathlib import Path
 # dependency surface, which needs approval.
 import numpy as np
 
+try:  # the heading cap is half of the scoring key; the scoring tests run without the [rag] extra
+    from rtdp.rag.chunk import MAX_HEADING_CHARS
+except ImportError:  # pinned equal to chunk.MAX_HEADING_CHARS by test_heading_cap_matches_chunk
+    MAX_HEADING_CHARS = 300
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_QUESTIONS = REPO_ROOT / "tests" / "fixtures" / "retrieval_eval" / "questions.json"
 DEFAULT_OUT = REPO_ROOT / "results" / "retrieval_eval.json"
@@ -74,7 +79,8 @@ def load_questions(path: Path) -> tuple[list[dict], str]:
 
 
 def _triple(d: dict) -> tuple[str, str, str]:
-    return (d.get("source", ""), d.get("path", ""), (d.get("heading_path") or "")[:300])
+    heading = (d.get("heading_path") or "")[:MAX_HEADING_CHARS]
+    return (d.get("source", ""), d.get("path", ""), heading)
 
 
 def is_relevant(meta: dict, gold: list[dict]) -> bool:
@@ -279,6 +285,7 @@ def chunk_meta(c) -> dict:
     return {
         "chunk_id": c.id,
         "source": c.source,
+        "source_group": c.source_group,
         "path": c.path,
         "heading_path": c.heading_path,
         "occurrences": c.occurrences,
@@ -303,7 +310,9 @@ def fts5_runner(chunks):
                 "SELECT id, rank FROM c WHERE c MATCH ? ORDER BY rank LIMIT ?",
                 (" OR ".join(f'"{x}"' for x in tokens), 50 if source else TOP),
             ).fetchall()
-        hits = [(meta[i], -rank) for i, rank in rows if not source or meta[i]["source"] == source]
+        hits = [
+            (meta[i], -rank) for i, rank in rows if not source or meta[i]["source_group"] == source
+        ]
         return hits[:TOP], {"search": _ms(t)}
 
     return run
@@ -316,7 +325,7 @@ def bm25_runner(client, index: str, chunk_map: dict | None = None):
         t = time.perf_counter()
         bool_q: dict = {"must": [{"match": {"text": question[:500]}}]}
         if source:
-            bool_q["filter"] = [{"term": {"source": source}}]
+            bool_q["filter"] = [{"term": {"source_group": source}}]
         res = client.search(
             index=index, body={"size": TOP, "query": {"bool": bool_q}}, request_timeout=10
         )
@@ -383,7 +392,7 @@ def pinecone_runners(settings, chunk_map: dict, methods, throttle, version=None,
             t = time.perf_counter()
             kw = {"k": rs.LEG_K}
             if source:
-                kw["filter"] = {"source": {"$eq": source}}
+                kw["filter"] = {"source_group": {"$eq": source}}
             scored = vs.similarity_search_with_score(question[:500], **kw)
             dense = [d for d, _ in scored]
             md_dense = [(md_of(d), float(s)) for d, s in scored]

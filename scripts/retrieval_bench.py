@@ -92,15 +92,16 @@ def main(argv: list[str] | None = None, *, settings=None) -> int:
     ids = [i for i, v in vecs.items() if v is not None]
     if not ids:
         return ev._fail(f"no cached vectors under {build_dir}; run `rtdp docs-index build`")
-    try:
-        conn = rs._connect(settings)
-        ver = rs._active_version(conn)
-    except rs.RagUnavailable as exc:
-        return ev._fail(f"Pinecone unavailable: {exc.reason}")
     from rtdp.rag.build import version_of
 
-    if version_of(chunks) != ver or len(ids) != len(chunks):
-        return ev._fail("cached vectors do not match the active index; rebuild or fetch first")
+    ver = version_of(chunks)
+    try:
+        conn = rs._connect(settings)
+        built = ev._built_versions(conn)
+    except rs.RagUnavailable as exc:
+        return ev._fail(f"Pinecone unavailable: {exc.reason}")
+    if ver not in built or len(ids) != len(chunks):
+        return ev._fail("cached vectors do not match a built index version; rebuild or fetch first")
     queries = [conn["embed"].embed_query(q["question"][:500]) for q in questions]
 
     def ann(vector):

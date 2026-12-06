@@ -9,6 +9,12 @@ from fnmatch import fnmatch
 from html.parser import HTMLParser
 from pathlib import Path
 
+
+def glob_match(rel: str, globs: list[str]) -> bool:
+    """fnmatch (`*` crosses `/`) or a dir prefix; one matcher for exclude and reinclude."""
+    return any(fnmatch(rel, x) or rel.startswith(x.rstrip("/") + "/") for x in globs)
+
+
 _HEADING_RE = re.compile(r"^(#{1,6})\s+(.*?)(?:\s+#+)?\s*$")
 _ANCHOR_RE = re.compile(r"\s*\{\s*#[\w-]+\s*\}\s*$")
 _FRONT_RE = re.compile(r"\A---\s*\n(.*?)\n---\s*\n", re.DOTALL)
@@ -228,8 +234,9 @@ def iter_corpus(
                 if not p.resolve().is_relative_to(root):
                     continue
                 rel = p.relative_to(root).as_posix()
-                if ".git" in rel.split("/") or any(
-                    fnmatch(rel, x) or rel.startswith(x.rstrip("/") + "/") for x in entry["exclude"]
+                if ".git" in rel.split("/") or (
+                    glob_match(rel, entry["exclude"])
+                    and not glob_match(rel, entry.get("reinclude", []))
                 ):
                     continue
                 short = rel.removeprefix(entry["strip_prefix"])

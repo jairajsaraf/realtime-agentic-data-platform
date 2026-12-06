@@ -35,12 +35,25 @@
       "include": [
         "docs/2.0"
       ],
-      "exclude": [],
+      "exclude": [
+        "docs/2.0/clients/c/*",
+        "docs/2.0/clients/[!pc]*",
+        "docs/2.0/dev/*",
+        "docs/2.0/core_extensions/spatial/*",
+        "docs/2.0/extensions/thirdparty_extensions*"
+      ],
       "licence": "MIT",
       "licence_file": "LICENSE",
       "strip_prefix": "docs/2.0/",
       "url_base": "https://duckdb.org/docs/stable/",
-      "url_suffix": ""
+      "url_suffix": "",
+      "exclude_reasons": {
+        "docs/2.0/clients/c/*": "C/C++ client API reference, non-Python",
+        "docs/2.0/clients/[!pc]*": "non-Python clients (java, wasm, go, rust, cli, r, node, odbc, adbc)",
+        "docs/2.0/dev/*": "contributor and build docs",
+        "docs/2.0/core_extensions/spatial/*": "spatial reference, off-topic",
+        "docs/2.0/extensions/thirdparty_extensions*": "community extension lists"
+      }
     },
     {
       "name": "fastapi",
@@ -49,12 +62,17 @@
       "include": [
         "docs/en/docs"
       ],
-      "exclude": [],
+      "exclude": [
+        "docs/en/docs/release-notes.md"
+      ],
       "licence": "MIT",
       "licence_file": "LICENSE",
       "strip_prefix": "docs/en/docs/",
       "url_base": "https://fastapi.tiangolo.com/",
-      "url_suffix": "/"
+      "url_suffix": "/",
+      "exclude_reasons": {
+        "docs/en/docs/release-notes.md": "changelog"
+      }
     },
     {
       "name": "langchain",
@@ -67,13 +85,39 @@
         "src/oss/javascript",
         "src/snippets/code-samples",
         "src/snippets/*-js.mdx",
-        "src/snippets/*-ts.mdx"
+        "src/snippets/*-ts.mdx",
+        "src/oss/python/integrations/*",
+        "src/langsmith/*changelog.mdx",
+        "src/snippets/langsmith/fleet-changelog.mdx",
+        "src/snippets/oss/python-*-downloads.mdx",
+        "src/oss/deepagents/*",
+        "src/snippets/langsmith/smithdb-migration/*",
+        "src/oss/contributing/*",
+        "src/oss/python/migrate/*",
+        "src/langsmith/fleet/*"
       ],
       "licence": "MIT",
       "licence_file": "LICENSE",
       "strip_prefix": "src/",
       "url_base": "https://docs.langchain.com/",
-      "url_suffix": ""
+      "url_suffix": "",
+      "exclude_reasons": {
+        "src/oss/python/integrations/*": "per-provider third-party integration pages",
+        "src/langsmith/*changelog.mdx": "LangSmith release notes",
+        "src/snippets/langsmith/fleet-changelog.mdx": "release notes",
+        "src/snippets/oss/python-*-downloads.mdx": "auto-generated download tables",
+        "src/oss/deepagents/*": "separate deepagents library",
+        "src/snippets/langsmith/smithdb-migration/*": "self-hosted DB migration snippets",
+        "src/oss/contributing/*": "contributor pages",
+        "src/oss/python/migrate/*": "old-version migration guides",
+        "src/langsmith/fleet/*": "LangSmith Fleet product pages"
+      },
+      "reinclude": [
+        "src/oss/python/integrations/chat/openai.mdx",
+        "src/oss/python/integrations/vectorstores/pinecone.mdx",
+        "src/oss/python/integrations/embeddings/pinecone.mdx",
+        "src/oss/python/integrations/retrievers/pinecone_rerank.mdx"
+      ]
     }
   ],
   "aim": {

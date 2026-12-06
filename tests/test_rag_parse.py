@@ -4,7 +4,7 @@ import subprocess
 import pytest
 
 from rtdp.rag import sources
-from rtdp.rag.parse import iter_corpus, parse_html, parse_md, parse_mdx
+from rtdp.rag.parse import glob_match, iter_corpus, parse_html, parse_md, parse_mdx
 
 
 def test_md_heading_paths_and_fenced_false_headings():
@@ -213,3 +213,38 @@ def test_cli_docs_index_errors(monkeypatch, tmp_path, capsys):
     monkeypatch.setattr(sources, "fetch_repo", boom)
     assert cli.main(["docs-index", "fetch", "--build-dir", str(tmp_path), "--only", "stack"]) == 1
     assert "git is not installed" in capsys.readouterr().err
+
+
+def test_glob_semantics_star_crosses_slash():
+    assert glob_match("src/oss/deepagents/a/b.mdx", ["src/oss/deepagents/*"])
+    ex = ["docs/2.0/clients/[!pc]*"]
+    assert glob_match("docs/2.0/clients/java/x.md", ex)
+    assert not glob_match("docs/2.0/clients/python/x.md", ex)
+    assert not glob_match("docs/2.0/clients/c/x.md", ex)
+
+
+def test_reinclude_wins_over_exclude(tmp_path):
+    root = tmp_path / "repos" / "n" / "docs" / "int"
+    root.mkdir(parents=True)
+    (root / "a.md").write_text("# A\nx")
+    (root / "b.md").write_text("# B\nx")
+    entry = {
+        "name": "n", "include": ["docs"], "exclude": ["docs/int/*"], "reinclude": ["docs/int/a.md"],
+        "licence": "MIT", "strip_prefix": "docs/", "url_base": "u/", "url_suffix": "",
+    }  # fmt: skip
+    rows = list(iter_corpus(tmp_path, {"stack": [entry]}, tmp_path, {"stack"}))
+    assert [r[1] for r in rows] == ["docs/int/a.md"]
+    pats = sources.sparse_patterns({**entry, "licence_file": "L"})
+    assert "!/docs/int/*" not in pats
+
+
+def test_real_manifest_trim():
+    stack = {e["name"]: e for e in sources.load_manifest()["stack"]}
+    n_ex = sum(len(stack[k]["exclude"]) for k in ("duckdb", "fastapi", "langchain"))
+    assert n_ex == 15 + 4  # 15 trim globs plus the 4 existing langchain excludes
+    rein = stack["langchain"]["reinclude"]
+    assert len(rein) == 4
+    for e in stack.values():
+        for r in e.get("reinclude", []):
+            assert glob_match(r, e["exclude"]), f"dead reinclude {r}"
+        assert set(e.get("exclude_reasons", {})) <= set(e["exclude"])

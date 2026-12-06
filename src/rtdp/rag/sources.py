@@ -14,6 +14,8 @@ from pathlib import Path
 
 import httpx
 
+from rtdp.rag.parse import glob_match
+
 
 class FetchError(RuntimeError):
     pass
@@ -38,7 +40,12 @@ def load_manifest(path: Path | None = None) -> dict:
 def sparse_patterns(entry: dict) -> list[str]:
     """Gitignore-style no-cone patterns: the include dirs, the licence, minus the excludes."""
     pats = [f"/{p.strip('/')}/" for p in entry["include"]] + [f"/{entry['licence_file']}"]
-    return pats + [f"!/{p.strip('/')}" for p in entry["exclude"]]
+    # git cannot re-include under a negated dir, so an exclude with a reinclude beneath it gets no
+    # negation; the parse-time filter stays authoritative.
+    keep = entry.get("reinclude", [])
+    return pats + [
+        f"!/{p.strip('/')}" for p in entry["exclude"] if not any(glob_match(r, [p]) for r in keep)
+    ]
 
 
 def git_commands(entry: dict, url: str | None = None) -> list[list[str]]:

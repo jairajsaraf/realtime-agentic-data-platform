@@ -378,14 +378,14 @@ shared Datadog dashboard behind a toggle. The Compose-era dashboard, monitors, a
 - Not verified live: whether Server-Sent Events from `/demo/ask/stream` stream unbuffered through
   proxies, CDNs and the Gradio mount (tests cover it in-process only), and whether the live model
   proposes `refresh_map` in live use (tests use a scripted model).
-- Hybrid docs retrieval has not run against the live services: no index is built and no
-  retrieval numbers are recorded. Until keys are set and an index is promoted, `search_docs`
+- Hybrid docs retrieval has not run against the live services: no index has been promoted and
+  no retrieval numbers are recorded. Until keys are set and an index is promoted, `search_docs`
   answers with keyword search over this project's docs only. The agent eval does not cover docs
   search or the approval step, and the retrieval eval scores retrieval, not answers.
 - Pinecone Starter's rerank quota is small and shared by the demo and every eval run; when it is
-  spent, results are not reranked. The OpenSearch domain sits on an AWS Free-plan account that
-  closes when its credits or plan end, so it needs an upgrade-or-delete decision (RUNBOOK
-  section N).
+  spent, results are not reranked. The OpenSearch domain sits on an AWS Free-plan account, which
+  AWS's terms say closes when its credits or plan end, so it needs an upgrade-or-delete decision
+  (RUNBOOK section N).
 
 ## Decisions
 

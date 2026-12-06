@@ -776,8 +776,8 @@ Remove-Item -Recurse -Force _warehouse, _demo, .localstack -ErrorAction Silently
 - **Docs retrieval (section N):** built and tested with fakes and a local OpenSearch container,
   not yet run against the live services; no retrieval numbers are recorded. The lexical fallback
   covers only this project's docs. Pinecone Starter's rerank quota is shared by the demo and eval
-  runs. The AWS account behind the OpenSearch domain closes when its Free-plan credits or plan run
-  out.
+  runs. AWS's Free-plan terms say the account behind the OpenSearch domain closes when its credits or
+  plan run out.
 - **Out of scope:** true streaming (Kafka/Flink), fine-tuning, autonomous
   remediation (the Stage D agent proposes; a human applies; the demo's map refresh runs only after
   a person approves), scheduled or production orchestration (the Airflow DAG runs locally and in CI
@@ -1420,8 +1420,8 @@ ends. Always Free idle reclaim applies to Always Free instances, not to this pai
 `search_docs` uses hybrid retrieval when the optional `[rag]` extra is installed, its keys are set
 and an index version has been promoted; otherwise it falls back to the keyword search over the
 tracked docs (section J). The design is [ADR 0007](docs/adr/0007-hybrid-rag-pinecone-opensearch.md).
-None of this has run against the live services yet: no index is built and no retrieval numbers are
-recorded. Every step below that creates an account, a key, a cloud resource or a secret, and every
+None of this has run against the live services yet: no index has been promoted and no retrieval
+numbers are recorded. Every step below that creates an account, a key, a cloud resource or a secret, and every
 `rag-index` run, is an owner action. Use placeholders such as `<domain-endpoint>` and
 `<account-id>`; never paste real values into the repo.
 
@@ -1442,7 +1442,8 @@ state prices. Also check in the OpenSearch docs that `t3.small.search` supports 
 control and encryption at rest; if it does not, stop.
 
 In the Amazon OpenSearch Service console, region `us-east-1` (next to the Pinecone index), create a
-domain with:
+domain with the settings below. The console labels and the access policy wording here were not
+checked against a live console; follow AWS's fine-grained access control docs where they differ.
 
 1. Standard create, deployment without standby, one Availability Zone.
 2. Data nodes: instance type `t3.small.search`, 1 node.
@@ -1619,8 +1620,8 @@ and, for `lexical`, the reason code.
 
 - The day after creating the domain, read the AWS console's month-end forecast. If it burns the
   credits faster than planned, decide then.
-- On an AWS Free-plan account, using up the credits or reaching the plan's end date (2027-05-06 for
-  this account) closes the account. Two weeks before either, decide: upgrade the account, or
+- AWS's Free-plan terms say that using up the credits or reaching the plan's end date (2027-05-06
+  for this account) closes the account; check the current terms. Two weeks before either, decide: upgrade the account, or
   delete the domain. Deleting it moves search to `dense_rerank`; then remove
   `RTDP_DOCS_OPENSEARCH_URL` and `RTDP_DOCS_OPENSEARCH_AUTH` from the backends.
 - Watch Pinecone's usage page for embedding tokens and reranks. When reranks run out, results come

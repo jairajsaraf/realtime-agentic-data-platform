@@ -79,7 +79,8 @@ that say whether a change helps.
 - The tool is still registered only when the tracked docs ship with the install, even when the
   hybrid keys are set.
 - Cost and lifetime. The OpenSearch domain runs on an AWS Free-plan account and draws down its
-  credits; when the credits or the plan end, AWS closes the account. A domain cannot be stopped,
+  credits. AWS's Free-plan terms say the account closes when the credits or the plan end; check
+  the current terms. A domain cannot be stopped,
   only deleted. OpenSearch pricing and whether free-tier hours apply must be checked on AWS's
   pricing page; this record does not state them. Deleting the domain moves search to
   `dense_rerank`.
@@ -88,6 +89,7 @@ that say whether a change helps.
   how an archived index is restored, is not documented as of writing.
 - The demo's questions and tool results leave the backend for LangSmith whenever its key is set.
   This was accepted with the tracing decision.
-- Not verified live: no index has been built or promoted, no retrieval numbers are recorded, and
-  fine-grained access control, real Pinecone calls and LangSmith tracing are untested against the
-  real services. CI covers them with fakes and a local container only.
+- Not verified live: this repo's build, search and promote path has not run against the live
+  services, no index has been promoted, and no retrieval numbers are recorded. Fine-grained access
+  control on the domain and LangSmith tracing of agent runs have not been exercised. CI covers
+  these paths with fakes and a local container only.

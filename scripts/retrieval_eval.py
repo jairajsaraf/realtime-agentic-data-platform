@@ -596,7 +596,7 @@ def main(
         runners, index_version = {}, version_of(chunks)
         if "fts5" in methods:
             runners["fts5"] = fts5_runner(chunks)
-        if set(methods) - {"fts5"}:
+        if set(methods) & {"dense", "hybrid", "hybrid_rerank"}:
             from rtdp.rag.search import RagUnavailable
 
             try:
@@ -617,6 +617,21 @@ def main(
                 runners["bm25"] = bm25_runner(
                     conn["os"], f"{settings.docs_index_prefix}-v{ver}", chunk_map
                 )
+        elif "bm25" in methods:  # BM25 alone needs OpenSearch only, not Pinecone
+            from rtdp.rag.store import _os_client
+
+            auth, url = settings.docs_opensearch_auth, settings.docs_opensearch_url
+            if not (url and auth):
+                return _fail("OpenSearch is not configured (RTDP_DOCS_OPENSEARCH_URL/_AUTH)")
+            name = f"{settings.docs_index_prefix}-v{index_version}"
+            try:
+                client = _os_client(url, auth.get_secret_value())
+                exists = client.indices.exists(index=name)
+            except Exception as exc:
+                return _fail(f"OpenSearch unavailable: {type(exc).__name__}")
+            if not exists:
+                return _fail(f"version {index_version} is not built; run `rtdp docs-index build`")
+            runners["bm25"] = bm25_runner(client, name, chunk_map)
         runners = {m: runners[m] for m in methods if m in runners}
 
     args.out.parent.mkdir(parents=True, exist_ok=True)

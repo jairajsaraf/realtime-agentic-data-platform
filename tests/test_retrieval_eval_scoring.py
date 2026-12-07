@@ -615,3 +615,66 @@ def test_bench_main_queries_the_built_version(tmp_path, monkeypatch):
 def test_bench_main_exits_2_when_version_not_built(tmp_path, monkeypatch):
     code, out, _, queried = _bench_main(tmp_path, monkeypatch, built=False)
     assert code == 2 and not queried and not out.exists()
+
+
+def _bm25_only(tmp_path, monkeypatch, exists=True, configured=True):
+    pytest.importorskip("langchain_text_splitters")
+    from pydantic import SecretStr
+
+    from rtdp.rag import parse, store
+
+    rows = [("project", "a.md", "a.md", "project", parse.Section("H", "one two"))]
+    monkeypatch.setattr(parse, "iter_corpus", lambda *a, **k: iter(rows))
+    calls = {"pinecone": 0, "index": None}
+
+    def no_pinecone(*a, **k):
+        calls["pinecone"] += 1
+        raise AssertionError("pinecone_runners must not run for bm25-only")
+
+    class Indices:
+        def exists(self, index):
+            calls["index"] = index
+            return exists
+
+    class Client:
+        indices = Indices()
+
+        def search(self, **kw):
+            return {"hits": {"hits": [{"_id": "x", "_score": 1.0, "_source": {}}]}}
+
+    monkeypatch.setattr(ev, "pinecone_runners", no_pinecone)
+    monkeypatch.setattr(store, "_os_client", lambda url, auth: Client())
+    s = make_settings()
+    if configured:
+        s = s.model_copy(
+            update={
+                "docs_pinecone_api_key": None,
+                "docs_opensearch_url": "https://os.example",
+                "docs_opensearch_auth": SecretStr("u:pw"),
+            }
+        )
+    else:
+        s = s.model_copy(update={"docs_opensearch_url": None, "docs_opensearch_auth": None})
+    code, out = run_main(
+        tmp_path, "--methods", "fts5,bm25", "--build-dir", str(tmp_path), settings=s
+    )
+    return code, out, calls
+
+
+def test_main_bm25_without_pinecone(tmp_path, monkeypatch):
+    code, out, calls = _bm25_only(tmp_path, monkeypatch)
+    assert (
+        code == 0
+        and calls["pinecone"] == 0
+        and calls["index"].endswith("-v" + json.loads(out.read_text())["index_version"])
+    )
+
+
+def test_main_bm25_exits_2_when_version_not_built(tmp_path, monkeypatch):
+    code, out, _ = _bm25_only(tmp_path, monkeypatch, exists=False)
+    assert code == 2 and not out.exists()
+
+
+def test_main_bm25_exits_2_when_opensearch_unset(tmp_path, monkeypatch):
+    code, out, calls = _bm25_only(tmp_path, monkeypatch, configured=False)
+    assert code == 2 and not out.exists() and calls["index"] is None

@@ -1434,6 +1434,7 @@ numbers are recorded. Every step below that creates an account, a key, a cloud r
 | `RTDP_DOCS_INDEX_PREFIX` | Pinecone index name and OpenSearch index prefix, default `rtdp-docs` | leave unset |
 | `RTDP_DOCS_BUILD_DIR` | fetched corpus and embedding cache, default `./_rag_build` (build side only) | local runs; the workflow sets it |
 | `RTDP_LANGSMITH_API_KEY` | LangSmith API key (secret) | `production` secret (eval upload); optional on VM and Space (agent traces) |
+| `LANGSMITH_WORKSPACE_ID` | the key's workspace, the UUID in `smith.langchain.com/o/<uuid>/` (read by the LangSmith SDK, not `Settings`); a workspace-scoped key gets HTTP 403 without it | `production` variable; VM and Space wherever the key is set |
 
 ### 1. Create the OpenSearch domain (owner, AWS console)
 
@@ -1505,12 +1506,12 @@ Success: `200` for the search and `403` for the index creation.
 ### 4. Where each secret goes (owner)
 
 - GitHub `production` environment: secrets `RTDP_DOCS_PINECONE_API_KEY`,
-  `RTDP_DOCS_OPENSEARCH_AUTH` (`rtdp_build:<password>`) and `RTDP_LANGSMITH_API_KEY`; variable
-  `RTDP_DOCS_OPENSEARCH_URL`. Only the manual `rag-index` workflow reads them, and it sets them per
+  `RTDP_DOCS_OPENSEARCH_AUTH` (`rtdp_build:<password>`) and `RTDP_LANGSMITH_API_KEY`; variables
+  `RTDP_DOCS_OPENSEARCH_URL` and `LANGSMITH_WORKSPACE_ID`. Only the manual `rag-index` workflow reads them, and it sets them per
   step, not for the whole job.
 - VM: add `RTDP_DOCS_PINECONE_API_KEY`, `RTDP_DOCS_OPENSEARCH_URL` and
   `RTDP_DOCS_OPENSEARCH_AUTH=rtdp_read:<password>` to `/etc/rtdp/demo.env` (root, 0600; section M),
-  and optionally `RTDP_LANGSMITH_API_KEY`. The service reads the file when it restarts.
+  and optionally `RTDP_LANGSMITH_API_KEY` with `LANGSMITH_WORKSPACE_ID`. The service reads the file when it restarts.
 - Space: the same names as Space secrets (the URL may be a variable).
 
 When `RTDP_LANGSMITH_API_KEY` is set on a backend, agent runs, including visitor questions and tool

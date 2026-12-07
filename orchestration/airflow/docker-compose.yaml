@@ -1,0 +1,166 @@
+# Licensed to the Apache Software Foundation (ASF) under one
+# or more contributor license agreements.  See the NOTICE file
+# distributed with this work for additional information
+# regarding copyright ownership.  The ASF licenses this file
+# to you under the Apache License, Version 2.0 (the
+# "License"); you may not use this file except in compliance
+# with the License.  You may obtain a copy of the License at
+#
+#   http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License.
+#
+# Local-only Airflow for the docs index DAG (dags/docs_index.py). Not for production; never run in CI.
+# Adapted from the official Compose file, Airflow 3.4.0:
+#   https://airflow.apache.org/docs/apache-airflow/3.4.0/docker-compose.yaml
+# Changes: LocalExecutor (no redis, celery worker or flower), no example DAGs, plugins/config
+# mounts dropped, the repo mounted read-only, and a one-shot `rtdp-venv` service that installs
+# the repo into a volume venv so the DAG's `rtdp` and `python` do not touch Airflow's own
+# constraint-pinned packages (a dev convenience: its pip install resolves the [rag] extra without
+# uv.lock or the uv cooldown pins, so versions can differ from CI). Secrets: copy .env.example to .env (gitignored).
+#
+#   cd orchestration/airflow && cp .env.example .env   # then fill in
+#   docker compose run --rm rtdp-venv && docker compose up airflow-init && docker compose up -d
+#   UI http://localhost:8080 (user/password from .env); trigger `docs_index` manually.
+
+x-airflow-common: &airflow-common
+  image: ${AIRFLOW_IMAGE_NAME:-apache/airflow:3.4.0-python3.12}
+  env_file:
+    - .env
+  environment: &airflow-common-env
+    AIRFLOW__CORE__EXECUTOR: LocalExecutor
+    AIRFLOW__CORE__AUTH_MANAGER: airflow.providers.fab.auth_manager.fab_auth_manager.FabAuthManager
+    AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg://airflow:airflow@postgres/airflow
+    AIRFLOW__CORE__FERNET_KEY: ${FERNET_KEY:?set FERNET_KEY in .env}
+    AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: 'true'
+    AIRFLOW__CORE__LOAD_EXAMPLES: 'false'
+    AIRFLOW__CORE__EXECUTION_API_SERVER_URL: 'http://airflow-apiserver:8080/execution/'
+    AIRFLOW__API_AUTH__JWT_SECRET: ${AIRFLOW__API_AUTH__JWT_SECRET:?set AIRFLOW__API_AUTH__JWT_SECRET in .env}
+    AIRFLOW__API_AUTH__JWT_ISSUER: airflow
+    AIRFLOW__SCHEDULER__ENABLE_HEALTH_CHECK: 'true'
+    RTDP_AIRFLOW_REPO_DIR: /opt/rtdp
+    RTDP_AIRFLOW_BIN_DIR: /opt/rtdp-venv/bin/
+    RTDP_AIRFLOW_OUT_DIR: /opt/airflow/logs/rtdp-docs-index
+    RTDP_DOCS_BUILD_DIR: /opt/airflow/logs/rtdp-docs-build
+  volumes:
+    - ./dags:/opt/airflow/dags:ro
+    - airflow-logs:/opt/airflow/logs
+    - ../..:/opt/rtdp:ro
+    - rtdp-venv:/opt/rtdp-venv
+  user: "${AIRFLOW_UID:-50000}:0"
+  depends_on: &airflow-common-depends-on
+    postgres:
+      condition: service_healthy
+
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: airflow
+      POSTGRES_PASSWORD: airflow
+      POSTGRES_DB: airflow
+    volumes:
+      - postgres-db-volume:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "airflow"]
+      interval: 10s
+      retries: 5
+      start_period: 5s
+    restart: always
+
+  # Builds /opt/rtdp-venv from the read-only repo mount (copied first: the build writes into it).
+  # Same image, hence same Python. Re-run `docker compose run --rm rtdp-venv` after code changes.
+  rtdp-venv:
+    <<: *airflow-common
+    user: "0:0"
+    entrypoint: /bin/bash
+    command:
+      - -c
+      - |
+        set -e
+        python -m venv /opt/rtdp-venv
+        mkdir /tmp/src
+        # Copy the same docs the eval reads (the wheel's build hook ships what exists in the root),
+        # so the built index and the evaluated corpus agree.
+        cd /opt/rtdp && cp -r pyproject.toml uv.lock README.md RUNBOOK.md src /tmp/src/
+        mkdir -p /tmp/src/deploy/observability /tmp/src/deploy/hf-space /tmp/src/docs
+        cp deploy/README.md /tmp/src/deploy/
+        cp deploy/observability/README.md /tmp/src/deploy/observability/
+        cp deploy/hf-space/README.md /tmp/src/deploy/hf-space/
+        cp -r docs/adr /tmp/src/docs/
+        /opt/rtdp-venv/bin/pip install --quiet "/tmp/src[rag]"
+        chown -R "${AIRFLOW_UID:-50000}:0" /opt/rtdp-venv
+
+  airflow-apiserver:
+    <<: *airflow-common
+    command: api-server
+    ports:
+      - "127.0.0.1:8080:8080"
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "http://localhost:8080/api/v2/monitor/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+    restart: always
+    depends_on:
+      <<: *airflow-common-depends-on
+      airflow-init:
+        condition: service_completed_successfully
+
+  airflow-scheduler:
+    <<: *airflow-common
+    command: scheduler
+    healthcheck:
+      test: ["CMD-SHELL", 'airflow jobs check --job-type SchedulerJob --hostname "$${HOSTNAME}"']
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+    restart: always
+    depends_on:
+      <<: *airflow-common-depends-on
+      airflow-init:
+        condition: service_completed_successfully
+
+  airflow-dag-processor:
+    <<: *airflow-common
+    command: dag-processor
+    healthcheck:
+      test: ["CMD-SHELL", 'airflow jobs check --job-type DagProcessorJob --hostname "$${HOSTNAME}"']
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+    restart: always
+    depends_on:
+      <<: *airflow-common-depends-on
+      airflow-init:
+        condition: service_completed_successfully
+
+  airflow-init:
+    <<: *airflow-common
+    entrypoint: /bin/bash
+    command:
+      - -c
+      - |
+        mkdir -p /opt/airflow/logs
+        chown -R "${AIRFLOW_UID:-50000}:0" /opt/airflow/logs
+        exec /entrypoint airflow version
+    environment:
+      <<: *airflow-common-env
+      _AIRFLOW_DB_MIGRATE: 'true'
+      _AIRFLOW_WWW_USER_CREATE: 'true'
+      _AIRFLOW_WWW_USER_USERNAME: ${_AIRFLOW_WWW_USER_USERNAME:?set _AIRFLOW_WWW_USER_USERNAME in .env}
+      _AIRFLOW_WWW_USER_PASSWORD: ${_AIRFLOW_WWW_USER_PASSWORD:?set _AIRFLOW_WWW_USER_PASSWORD in .env}
+    user: "0:0"
+
+volumes:
+  postgres-db-volume:
+  airflow-logs:
+  rtdp-venv:

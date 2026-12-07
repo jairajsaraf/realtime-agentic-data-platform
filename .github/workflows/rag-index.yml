@@ -1,0 +1,85 @@
+# Manual only. Each run writes live Pinecone, OpenSearch and LangSmith data; it is gated like a deploy.
+name: rag-index
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rag-index
+  cancel-in-progress: false
+
+jobs:
+  rag-index:
+    name: rag index (fetch, build, eval, promote, bench)
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    environment: production
+    permissions:
+      contents: read
+    env:
+      RTDP_DOCS_BUILD_DIR: ${{ github.workspace }}/.docs-build
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          version: "0.11.21"
+      - name: Install Python 3.12
+        run: uv python install 3.12
+      - name: Sync dependencies (rag, agent extras)
+        run: uv sync --frozen --extra rag --extra agent
+      - name: Restore build dir (fetched corpus and embedding cache)
+        uses: actions/cache/restore@v4
+        with:
+          path: .docs-build
+          key: rag-build-${{ hashFiles('src/rtdp/rag/sources.json') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            rag-build-${{ hashFiles('src/rtdp/rag/sources.json') }}-
+            rag-build-
+      - name: Fetch
+        run: uv run --no-sync rtdp docs-index fetch
+      - name: Build
+        env:
+          RTDP_DOCS_PINECONE_API_KEY: ${{ secrets.RTDP_DOCS_PINECONE_API_KEY }}
+          RTDP_DOCS_OPENSEARCH_AUTH: ${{ secrets.RTDP_DOCS_OPENSEARCH_AUTH }}
+          RTDP_DOCS_OPENSEARCH_URL: ${{ vars.RTDP_DOCS_OPENSEARCH_URL }}
+        run: uv run --no-sync rtdp docs-index build
+      # Saved right after build, even when a later step fails, so the paid-for embeddings survive.
+      - name: Save build dir
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: .docs-build
+          key: rag-build-${{ hashFiles('src/rtdp/rag/sources.json') }}-${{ github.run_id }}-${{ github.run_attempt }}
+      # Scores the candidate build (built, not yet active); the guard in promote reads this file.
+      - name: Eval (uploads to LangSmith)
+        env:
+          RTDP_DOCS_PINECONE_API_KEY: ${{ secrets.RTDP_DOCS_PINECONE_API_KEY }}
+          RTDP_DOCS_OPENSEARCH_AUTH: ${{ secrets.RTDP_DOCS_OPENSEARCH_AUTH }}
+          RTDP_LANGSMITH_API_KEY: ${{ secrets.RTDP_LANGSMITH_API_KEY }}
+          RTDP_DOCS_OPENSEARCH_URL: ${{ vars.RTDP_DOCS_OPENSEARCH_URL }}
+        run: uv run --no-sync python scripts/retrieval_eval.py --upload --out results/retrieval_eval.json
+      - name: Promote (guarded by the eval result)
+        env:
+          RTDP_DOCS_PINECONE_API_KEY: ${{ secrets.RTDP_DOCS_PINECONE_API_KEY }}
+          RTDP_DOCS_OPENSEARCH_AUTH: ${{ secrets.RTDP_DOCS_OPENSEARCH_AUTH }}
+          RTDP_DOCS_OPENSEARCH_URL: ${{ vars.RTDP_DOCS_OPENSEARCH_URL }}
+        run: uv run --no-sync rtdp docs-index promote --eval results/retrieval_eval.json
+      # Benchmarks the promoted version (the one the local corpus hashes to); it never gates promotion.
+      - name: ANN benchmark
+        env:
+          RTDP_DOCS_PINECONE_API_KEY: ${{ secrets.RTDP_DOCS_PINECONE_API_KEY }}
+        run: uv run --no-sync python scripts/retrieval_bench.py --out results/retrieval_bench.json
+      - name: Upload result JSONs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: retrieval-results
+          path: |
+            results/retrieval_eval.json
+            results/retrieval_bench.json
+          if-no-files-found: warn

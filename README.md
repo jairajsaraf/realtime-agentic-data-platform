@@ -15,8 +15,11 @@ area from live OpenSky data, polled once a minute, and takes questions for the a
 
 - Ingestion is near-real-time micro-batch ingestion, not true streaming. There is no Kafka or Flink.
 - The agent is strictly read-only and human-in-the-loop — proposes remediations, never mutates.
-  There is no autonomous action or fine-tuning. RAG is lexical: `search_docs` retrieves passages
-  from the tracked docs by keyword (SQLite FTS5), with no embeddings or vector store.
+  There is no autonomous action or fine-tuning. Docs retrieval (`search_docs`) is hybrid when
+  configured: Pinecone vectors plus Amazon OpenSearch BM25, fused and reranked. Without its keys it
+  falls back to keyword search (SQLite FTS5) over the tracked docs. The hybrid path is tested in CI
+  with fakes and a local OpenSearch container and has not yet run against the live services, so
+  no retrieval numbers exist yet.
 - Everything tested in CI runs on synthetic data only. The one real-data artifact is a counts-only
   record of a single OpenSky ingest. Real OpenSky data stays
   opt-in, network-gated, never run in CI, never committed. The live demo is the one place it is
@@ -91,14 +94,16 @@ flowchart LR
   API -- in-process --> DEMO["demo backend<br/>one VM, live OpenSky"]
   WEB["web frontend<br/>Vercel"] -- HTTPS --> DEMO
   AGT --> LLM["any OpenAI-compatible model<br/>external, config only"]
+  AGT --> DOCS["docs search<br/>Pinecone + OpenSearch when configured<br/>FTS5 fallback"]
 ```
 
 Dependencies point one way: `agent -> API -> query -> catalog`. All read logic lives in
 `rtdp.query`, and `rtdp.api` is a thin transport over it. The agent and the MCP server are plain
 HTTP clients of the API. They never import the query layer, the catalog, or DuckDB, and AST tests
-enforce that. Ingestion never depends on the API, and neither the API nor the agent mutates the
-table. CI and `/health` depend on no model provider, Datadog, Doppler, MinIO, Hugging Face, or the
-internet.
+enforce that. The agent's one other read is `search_docs` ([Docs retrieval](#docs-retrieval)).
+Ingestion never depends on the API, and neither the API nor the agent mutates the
+table. CI and `/health` depend on no model provider, Pinecone, Amazon OpenSearch, LangSmith,
+Datadog, Doppler, MinIO, Hugging Face, or the internet.
 
 ## Quick start
 
@@ -134,8 +139,10 @@ Optional extras, none installed by default:
 | `agent` | `uv sync --extra agent` | The LangChain agent behind `rtdp agent`. |
 | `mcp` | `uv sync --extra mcp` | `rtdp mcp`, a read-only MCP server over the API (stdio). |
 | `otel` | `uv sync --extra otel` | OpenTelemetry export. Without it the telemetry boundary is a no-op. |
+| `rag` | `uv sync --extra rag` | Hybrid docs retrieval for `search_docs` and `rtdp docs-index build`, `promote`, `rollback` and `status`. |
 
-Without an extra, `rtdp agent` and `rtdp mcp` exit with an install hint. Step-by-step instructions
+Without its extra, `rtdp agent`, `rtdp mcp` and the `rtdp docs-index` commands other than `fetch`
+exit with an install hint. Step-by-step instructions
 for Windows, including the LocalStack path, are in [`RUNBOOK.md`](RUNBOOK.md), along with the
 stage-by-stage reference (table design, ingestion and DQ rules, the API in detail, micro-batch
 ingestion, the agent, containers and observability).
@@ -150,6 +157,7 @@ ingestion, the agent, containers and observability).
 | Stage D, agent | `rtdp agent` answers questions and diagnoses data quality using the read API as its tools. |
 | Stage E, ops | One multi-entrypoint container image, compose profiles, an optional OpenTelemetry boundary, and CI/CD. |
 | Add-on, MCP | `rtdp mcp` exposes the read endpoints as MCP tools. Another HTTP client of the API, with no write surface. |
+| Stage F, docs retrieval | Hybrid retrieval for the agent's `search_docs` (Pinecone, Amazon OpenSearch, LangChain retrievers), versioned indexes with a guarded promote, a retrieval eval, and a manual index workflow. Built and tested; not yet run against the live services. |
 | Live demo | A Next.js frontend (`frontend/`) on Vercel in front of one VM that runs micro-batch OpenSky ingestion, the read API, and the agent (`deploy/vps/`). |
 
 ### Read API
@@ -181,14 +189,11 @@ Haiku 5.5 needs `RTDP_AGENT_TEMPERATURE=1`; lower values return HTTP 400 (RUNBOO
   two composite tools, `diagnose_data_quality` and `summarize_flights`. No data tool writes. In
   demo runs with a session, `refresh_map` can rebuild the demo map, only after a person approves
   it (ADR 0006).
-- `search_docs` is the agent's retrieval-augmented generation (RAG) path: a read-only lexical
-  keyword search over a fixed allowlist of tracked markdown files
-  (this README, the RUNBOOK, the deploy READMEs and the ADRs). It uses an in-memory SQLite FTS5
-  index, opens no table or catalog, writes nothing, and returns up to 10 snippets with file and
-  heading. It is the one exception to the HTTP-only rule in
+- `search_docs` is the agent's retrieval-augmented generation (RAG) path, described in
+  [Docs retrieval](#docs-retrieval). It is the one exception to the HTTP-only rule in
   [ADR 0002](docs/adr/0002-agent-and-mcp-are-http-clients-of-the-read-api.md), and it is
-  registered only when the docs are present. The demo backends (VM and Space) get the tool because
-  the tracked docs ship inside the installed package.
+  registered only when the tracked docs are present. The demo backends (VM and Space) get the tool
+  because the tracked docs ship inside the installed package.
 - Every answer is followed by a `Sources:` line naming the endpoint and snapshot id of each tool
   call; a docs search is listed as `agent:search_docs`, with no snapshot. The line is built from
   the tool results, never from the model's text.
@@ -220,6 +225,45 @@ never run in CI. It runs a preregistered list of cases on synthetic data and sco
 with fixed rules, so the result can be re-scored offline from the stored transcripts. The cases,
 pass criteria, bars, and stop rules were frozen before the first live call, and later changes are
 recorded as dated addenda. See [ADR 0003](docs/adr/0003-langchain-create-agent.md).
+
+### Docs retrieval
+
+`search_docs` searches documentation, never flight data. The corpus is this project's tracked
+markdown (this README, the RUNBOOK, the deploy READMEs and the ADRs), the FAA Aeronautical
+Information Manual, and the docs of Apache Iceberg, PyIceberg, DuckDB, FastAPI and LangChain at
+pinned commits, as listed in [`src/rtdp/rag/sources.json`](src/rtdp/rag/sources.json). An optional
+`source` argument narrows a search to `project`, `aim` or `stack`.
+
+Each result reports which path answered it in `retrieval`:
+
+| `retrieval` | When |
+| --- | --- |
+| `hybrid_rerank` | The normal path: Pinecone dense search and OpenSearch BM25 (top 50 each), fused with reciprocal rank fusion, then reranked by Pinecone's hosted reranker. |
+| `hybrid` | Both legs ran, but the rerank was skipped (quota, error or timeout). |
+| `dense_rerank` | OpenSearch is not configured or failed. The label stays the same if the rerank was also skipped. |
+| `lexical` | The dense leg could not run: no `[rag]` extra, no Pinecone key, a Pinecone error or timeout, or no promoted index. FTS5 over the tracked docs only; AIM and stack searches return no results and a note saying so. |
+
+Results come back in an `untrusted_documents` envelope with a note that the text is data, not
+instructions, and the system prompt tells the model the same. Each document carries its source,
+path, URL, heading and licence, and the system prompt asks the agent to name the file or path
+and heading it used. Windows of one section are merged into one result. One search is capped at 25 s from its start
+(`SEARCH_DEADLINE_S`); the agent's HTTP calls have a separate per-call timeout
+(`agent_timeout_seconds`, default 60 s, 30 s in the demo). Credentials never reach errors, logs or
+spans.
+
+Indexes are versioned. `rtdp docs-index build` writes a new version without activating it,
+`scripts/retrieval_eval.py` scores that version against FTS5 and BM25 baselines, and `promote`
+activates it only if the eval scored that exact version and the upper end of hybrid+rerank's
+recall@5 interval reaches the better baseline's point estimate. The eval reports recall@1,
+recall@5 and MRR with bootstrap 95% intervals at section level: each method's ranked list is
+deduplicated to one hit per section, matching the agent's merge of windows. Retrieval numbers will
+appear in the Results block only from `results/retrieval_eval.json`, after the first recorded run.
+Setup, keys, promote and rollback are in [`RUNBOOK.md`](RUNBOOK.md) section N, and the decision is
+[ADR 0007](docs/adr/0007-hybrid-rag-pinecone-opensearch.md).
+
+**When `RTDP_LANGSMITH_API_KEY` is set, agent runs, including visitor questions and tool results,
+are traced to LangSmith.** On the live demo's VM, tool results include data derived from live
+OpenSky. Without the key, tracing is off.
 
 ### Demo
 
@@ -267,24 +311,34 @@ the decision is [ADR 0005](docs/adr/0005-live-demo-vercel-frontend-and-vm-backen
 | `telemetry-otel` | push, pull request | The telemetry tests with the `otel` extra installed. |
 | `mcp-extra` | push, pull request | The MCP tests with the `mcp` extra installed. |
 | `agent-extra` | push, pull request | The agent tests (golden transcripts, loop, model boundary, CLI, eval harness) with the `agent` extra installed. |
+| `rag-extra` | push, pull request | The test suite with the `rag`, `agent` and `otel` extras installed, using fake Pinecone and OpenSearch clients. |
+| `rag-services` | push, pull request | Index build, versioning and the BM25 eval against a real OpenSearch container (security plugin off), with a fake Pinecone. |
+| `airflow-dag` | push, pull request | Installs Airflow alone with its constraints file and checks that the docs-index DAG imports, keeps its task order, and runs under `dag.test()` with stub commands. |
 | `integration-localstack` | push, pull request | The S3 integration tests against LocalStack. |
 | `docker-smoke` | push, pull request | Builds the image, checks `/health` on a synthetic `file://` warehouse, and validates the compose files and deploy scripts. |
 | `publish-image` | `main` only | Pushes the image to GHCR using the built-in `GITHUB_TOKEN`. |
 | `deploy-space` | `main` only | Pushes `deploy/hf-space/` to the Hugging Face Space, behind the protected `production` environment. |
 | `deploy-vps` | `main` only | Over SSH with a forced-command key, moves the demo VM to the pushed commit, restarts the service, and waits for its status route to return 200. Behind the `production` environment. |
 
-The published image carries neither the `mcp` nor the `agent` extra, so neither extra job gates
-`publish-image`. `agent-extra` and `frontend` gate the two demo deploys. The Vercel frontend
+The published image carries none of the `mcp`, `agent` or `rag` extras, so their jobs do not gate
+`publish-image`. `agent-extra`, `rag-extra` and `frontend` gate the two demo deploys, which install
+the `agent`, `otel` and `rag` extras. The Vercel frontend
 deploys through Vercel, not this workflow. The older Compose deploy path (`deploy/host_deploy.sh` and friends)
 remains as a portable path, but its host is retired and CI no longer deploys to it.
+
+A second workflow, `.github/workflows/rag-index.yml`, is manual only (`workflow_dispatch`). It runs on
+`main` in the `production` environment, so it waits for approval like a deploy, and it fetches,
+builds, evaluates, promotes and benchmarks the live docs indexes (RUNBOOK section N).
 
 ## Observability
 
 `rtdp.telemetry` is the single seam: structured logging always, and OpenTelemetry tracing only
 when `RTDP_OTEL_ENABLED=true` and the `otel` extra is installed. The custom spans are
 `rtdp.ingest.batch`, `rtdp.agent.tool_call`, a per-model-call `chat {model}` span with token
-counts, and `rtdp.demo.agent_request`. The demo VM exports traces over OTLP HTTP to
-Datadog US5, where the ingest and tool-call spans have been seen, and the demo page embeds a
+counts, `rtdp.demo.agent_request`, and `rtdp.agent.retrieval` (retrieval mode, index version,
+candidate counts and timings, never the query text). LangSmith tracing (see
+[Docs retrieval](#docs-retrieval)) is separate from this boundary. The demo VM exports traces over
+OTLP HTTP to Datadog US5, where the ingest and tool-call spans have been seen, and the demo page embeds a
 shared Datadog dashboard behind a toggle. The Compose-era dashboard, monitors, and service check in
 [`deploy/observability/`](deploy/observability/README.md) were validated live on the retired host
 (E6.3) and are not deployed now. There is no `/metrics` endpoint.
@@ -326,8 +380,14 @@ shared Datadog dashboard behind a toggle. The Compose-era dashboard, monitors, a
 - Not verified live: whether Server-Sent Events from `/demo/ask/stream` stream unbuffered through
   proxies, CDNs and the Gradio mount (tests cover it in-process only), and whether the live model
   proposes `refresh_map` in live use (tests use a scripted model).
-- RAG is lexical keyword retrieval (`search_docs`), not semantic or vector retrieval. The eval
-  does not cover it or the approval step.
+- Hybrid docs retrieval has not run against the live services: no index has been promoted and
+  no retrieval numbers are recorded. Until keys are set and an index is promoted, `search_docs`
+  answers with keyword search over this project's docs only. The agent eval does not cover docs
+  search or the approval step, and the retrieval eval scores retrieval, not answers.
+- Pinecone Starter's rerank quota is small and shared by the demo and every eval run; when it is
+  spent, results are not reranked. The OpenSearch domain sits on an AWS Free-plan account, which
+  AWS's terms say closes when its credits or plan end, so it needs an upgrade-or-delete decision
+  (RUNBOOK section N).
 
 ## Decisions
 
@@ -340,15 +400,18 @@ Architecture decision records are in [`docs/adr/`](docs/adr/):
    (demo part superseded by ADR 0005)
 5. [Live demo: a Vercel frontend and a single-VM backend with live OpenSky data](docs/adr/0005-live-demo-vercel-frontend-and-vm-backend.md)
 6. [Gated map refresh and docs search in the demo agent](docs/adr/0006-gated-map-refresh-and-docs-search.md)
-   (amends ADR 0002)
+   (amends ADR 0002; amended by ADR 0007)
+7. [Hybrid docs retrieval with Pinecone and Amazon OpenSearch](docs/adr/0007-hybrid-rag-pinecone-opensearch.md)
+   (amends ADR 0006)
 
 ## Direction for later stages (not commitments)
 
 - True streaming (Kafka or Flink style), beyond the scheduled micro-batch loop.
-- Semantic or vector retrieval (embeddings) to extend the current lexical RAG, and more agent
-  autonomy than the current read-only, human-in-the-loop agent.
-- Orchestration and product-facing dashboards, then multi-host deployment beyond a single host.
-  Real AWS S3 is already a config-only swap.
+- More agent autonomy than the current read-only, human-in-the-loop agent, and an eval of the
+  agent's answers from docs search, not only of retrieval.
+- Scheduled orchestration (the Airflow DAG runs locally and in CI only) and product-facing
+  dashboards, then multi-host deployment beyond a single host. Real AWS S3 is already a
+  config-only swap.
 
 ## Reproducing the results
 

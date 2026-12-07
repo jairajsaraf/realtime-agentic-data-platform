@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from rtdp.rag import DEFAULT_BUILD_DIR
+from rtdp.config import Settings
 from rtdp.rag.parse import iter_corpus
 from rtdp.rag.sources import load_manifest
 
@@ -15,10 +15,12 @@ QUESTIONS = json.loads((ROOT / "tests/fixtures/retrieval_eval/questions.json").r
 QS = QUESTIONS["questions"]
 TAGS = {"paraphrase", "identifier", "unanswerable"}
 SOURCES = {"project", "aim", "stack"}
+BUILD_DIR = Settings(_env_file=None).docs_build_dir  # the default the CLI fetches into
+BUILD = BUILD_DIR if BUILD_DIR.is_absolute() else ROOT / BUILD_DIR
 
 
 def _triples(only: set[str]) -> Counter:
-    rows = iter_corpus(ROOT / DEFAULT_BUILD_DIR, load_manifest(), ROOT, only)
+    rows = iter_corpus(BUILD, load_manifest(), ROOT, only)
     return Counter((src, path, s.heading_path) for src, path, _u, _l, s in rows)
 
 
@@ -68,9 +70,8 @@ def test_project_golds_exist():
 
 @pytest.mark.parametrize("kind", ["aim", "stack"])
 def test_fetched_golds_exist(kind):
-    build = ROOT / DEFAULT_BUILD_DIR
-    if not build.is_dir():
-        pytest.skip(f"no fetched corpus at {DEFAULT_BUILD_DIR}/ (run `rtdp docs-index fetch`)")
+    if not BUILD.is_dir():
+        pytest.skip(f"no fetched corpus at {BUILD_DIR}/ (run `rtdp docs-index fetch`)")
     have = _triples({kind})
     golds = _golds(kind)
     assert golds

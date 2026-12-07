@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import importlib
+import json
 import sys
 
 from .config import Settings
@@ -309,8 +310,71 @@ def _mcp(settings: Settings, args: argparse.Namespace) -> int:
     return mcp_serve(settings)
 
 
-def _docs_index(args: argparse.Namespace) -> int:
+_RAG_MODULES = {
+    "langchain_pinecone",
+    "langchain_text_splitters",
+    "langchain_classic",
+    "langchain_core",
+    "opensearchpy",
+    "pinecone",
+}
+
+
+def _docs_index_remote(settings: Settings, args: argparse.Namespace) -> int:
     from pathlib import Path
+
+    try:
+        from .agent.docs import default_root
+        from .rag import build as rb
+        from .rag.sources import load_manifest
+        from .rag.store import StoreError, make_stores
+    except ImportError as exc:
+        # Only a missing [rag] dependency means "install the extra"; anything else must surface.
+        if (exc.name or "").partition(".")[0] not in _RAG_MODULES:
+            raise
+        print(
+            "docs-index build/promote/rollback/status require the optional [rag] extra.\n"
+            "Install it with: uv sync --extra rag   (or: pip install 'rtdp[rag]')",
+            file=sys.stderr,
+        )
+        return 2
+    cmd = args.docs_command
+    try:
+        stores = make_stores(settings, build=cmd == "build")
+        if cmd == "build":
+            r = rb.build(
+                stores,
+                Path(args.build_dir or settings.docs_build_dir),
+                load_manifest(),
+                default_root() or Path("."),
+            )
+            if not r.built:
+                print(f"version {r.version} already built ({r.chunks} chunks)")
+                return 0
+            print(
+                f"version {r.version}: chunks={r.chunks} embedded={r.embedded} cached={r.cached} "
+                f"embedding tokens (estimate, chars/4)={r.tokens_estimate}"
+            )
+        elif cmd == "promote":
+            print(f"promoted {rb.promote(stores, Path(args.eval), args.version)}")
+        elif cmd == "rollback":
+            print(f"rolled back to {rb.rollback(stores)}")
+        else:
+            print(json.dumps(rb.status(stores), indent=2))
+    except rb.RetentionFailed as e:
+        print(str(e), file=sys.stderr)
+        return 3
+    except (StoreError, rb.PromotionRefused) as e:
+        print(f"{cmd} failed: {e}", file=sys.stderr)
+        return 1
+    return 0
+
+
+def _docs_index(settings: Settings, args: argparse.Namespace) -> int:
+    from pathlib import Path
+
+    if args.docs_command != "fetch":
+        return _docs_index_remote(settings, args)
 
     from .agent.docs import default_root
     from .rag.parse import iter_corpus
@@ -321,7 +385,7 @@ def _docs_index(args: argparse.Namespace) -> int:
     if only - known:
         print(f"unknown --only value(s): {', '.join(sorted(only - known))}", file=sys.stderr)
         return 2
-    build = Path(args.build_dir)
+    build = Path(args.build_dir or settings.docs_build_dir)
     try:
         manifest = load_manifest()
         if "stack" in only:
@@ -437,15 +501,21 @@ def main(argv: list[str] | None = None) -> int:
         "--api-url", default=None, help="read API base URL (default: settings / local serve)"
     )
 
-    from .rag import DEFAULT_BUILD_DIR
-
     docs = sub.add_parser("docs-index", help="Docs corpus for the agent's docs search (Stage F)")
     docs_sub = docs.add_subparsers(dest="docs_command", required=True)
     fetch = docs_sub.add_parser("fetch", help="Fetch the pinned docs corpus and print counts")
-    fetch.add_argument(
-        "--build-dir", default=DEFAULT_BUILD_DIR, help=f"fetch target (default {DEFAULT_BUILD_DIR})"
-    )
+    fetch.add_argument("--build-dir", default=None, help="fetch target (default: settings)")
     fetch.add_argument("--only", default=None, help="comma list of project,aim,stack")
+    bld = docs_sub.add_parser("build", help="Chunk, embed and write a new index version")
+    bld.add_argument("--build-dir", default=None, help="fetched corpus dir (default: settings)")
+    prom = docs_sub.add_parser(
+        "promote",
+        help="Point the active version at a built one (exit 3: promoted, cleanup failed)",
+    )
+    prom.add_argument("--version", default=None, help="default: the version the eval scored")
+    prom.add_argument("--eval", required=True, help="retrieval eval JSON for the guard")
+    docs_sub.add_parser("rollback", help="Switch back to the previous version")
+    docs_sub.add_parser("status", help="Show active/previous versions and record counts")
 
     args = parser.parse_args(argv)
     settings = Settings()
@@ -467,7 +537,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "mcp":
         return _mcp(settings, args)
     if args.command == "docs-index":
-        return _docs_index(args)
+        return _docs_index(settings, args)
 
     parser.print_help()
     return 1

@@ -33,7 +33,9 @@ response is incomplete with a `proposal`, and `POST /demo/ask/decision` with
 `{"proposal_id": "...", "decision": "approve" | "reject"}` resumes it. Approve rebuilds the
 map once; reject runs nothing. A proposal expires after 300 s and is decided once. Sessions and
 pending proposals live in process memory, so a restart loses them. The demo backends (VM and
-Space) get the `search_docs` tool because the tracked docs ship inside the installed package.
+Space) get the `search_docs` tool because the tracked docs ship inside the installed package. It
+uses hybrid retrieval (Pinecone and Amazon OpenSearch) when the docs search settings below are set
+and an index version has been promoted, and keyword search over the tracked docs otherwise.
 Not verified live: whether the stream passes unbuffered through proxies, CDNs and the Gradio
 mount, and whether the live model proposes `refresh_map`.
 Status checks read-API `/health`; an unavailable read API returns HTTP 503.
@@ -41,7 +43,7 @@ Model configuration is reported separately and does not determine data readiness
 
 The agent requires the existing `[agent]` extra and `RTDP_AGENT_BASE_URL`,
 `RTDP_AGENT_MODEL`, and the provider key when needed. The deployment installs
-`rtdp[agent,otel]` at the approved commit SHA. Model calls happen on the server,
+`rtdp[agent,otel,rag]` at the approved commit SHA. Model calls happen on the server,
 with four turns, eight tool calls, a thirty-second model-call timeout and a
 100-row DQ cap. Questions are bounded to 2,000 characters; one run is admitted
 at a time with a ten-second cooldown, at most 60 runs per hour per process and no queue.
@@ -83,6 +85,11 @@ which cannot reach OpenSky:
 - Optional tracing: `RTDP_OTEL_ENABLED`, `RTDP_OTEL_EXPORTER_OTLP_ENDPOINT`,
   `RTDP_OTEL_EXPORTER_OTLP_PROTOCOL` (`http/protobuf`; Datadog's agentless OTLP intake
   does not accept gRPC) and `RTDP_OTEL_EXPORTER_OTLP_HEADERS` (secret, a JSON object)
+- Optional docs search (RUNBOOK section N): `RTDP_DOCS_PINECONE_API_KEY` (secret),
+  `RTDP_DOCS_OPENSEARCH_URL` (no credentials in it) and `RTDP_DOCS_OPENSEARCH_AUTH` (secret,
+  `rtdp_read:<password>`). Without them `search_docs` answers from the tracked docs only.
+- Optional `RTDP_LANGSMITH_API_KEY` (secret). When it is set, agent runs, including visitor
+  questions and tool results, are traced to LangSmith.
 
 OpenSky credits: each `/states/all` call costs 1 credit for a bounding box up to 25 sq deg,
 2 up to 100, 3 up to 400, and 4 for anything larger or global

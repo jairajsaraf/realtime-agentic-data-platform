@@ -311,6 +311,7 @@ def run_agent(
     history_questions: int | None = None,
     gated_tools: list[tuple[dict, Callable[[], ToolResult]]] | None = None,
     resume: dict[str, dict] | None = None,
+    trace_context=None,
 ) -> AgentResult:
     """Run the tool-calling agent until the model gives a final answer or a budget is spent.
 
@@ -387,8 +388,9 @@ def run_agent(
         config["callbacks"] = [_TextTap(guard, on_event)]
     if checkpointer is not None:
         config["configurable"] = {"thread_id": thread_id}
-    # Never ship prompts or tool data to LangSmith, whatever LANGSMITH_* says in the environment.
-    with tracing_context(enabled=False):
+    # Never ship prompts or tool data to LangSmith, whatever LANGSMITH_* says in the environment,
+    # unless the caller passes an explicit context (runtime.py, only when a key is configured).
+    with trace_context if trace_context is not None else tracing_context(enabled=False):
         if resume is not None:
             pending = {i.id for i in agent.get_state(config).interrupts}
             if pending != set(resume):

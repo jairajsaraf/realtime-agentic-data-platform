@@ -159,6 +159,21 @@ def test_load_manifest_validates(tmp_path):
     assert sources.load_manifest()["stack"]
 
 
+@pytest.mark.parametrize("name", [".", ".."])
+def test_load_manifest_rejects_dot_names(tmp_path, name):
+    import json
+
+    sha = "a" * 40
+    for bad in (
+        {"stack": [{"name": name, "commit": sha}], "aim": {"pages": []}},
+        {"stack": [], "aim": {"pages": [{"file": name}]}},
+    ):
+        f = tmp_path / "m.json"
+        f.write_text(json.dumps(bad))
+        with pytest.raises(sources.FetchError):
+            sources.load_manifest(f)
+
+
 def test_iter_corpus_skips_excluded_and_symlinks(tmp_path):
     root = tmp_path / "repos" / "n" / "docs"
     (root / "old").mkdir(parents=True)

@@ -21,18 +21,21 @@ class FetchError(RuntimeError):
     pass
 
 
+def _plain(name: str) -> bool:
+    """A single path component: no separators, and never "." or ".." (they are used as paths)."""
+    return bool(re.fullmatch(r"[\w.-]+", name)) and name not in {".", ".."}
+
+
 def load_manifest(path: Path | None = None) -> dict:
     path = path or Path(__file__).with_name("sources.json")
     m = json.loads(path.read_text(encoding="utf-8"))
     for e in m["stack"]:
-        if not re.fullmatch(r"[0-9a-f]{40}", e["commit"]) or not re.fullmatch(
-            r"[\w.-]+", e["name"]
-        ):
+        if not re.fullmatch(r"[0-9a-f]{40}", e["commit"]) or not _plain(e["name"]):
             raise FetchError(
                 f"bad manifest entry {e.get('name')!r}: need a 40-hex commit and a plain name"
             )
     for p in m["aim"]["pages"]:
-        if not re.fullmatch(r"[\w.-]+", p["file"]):
+        if not _plain(p["file"]):
             raise FetchError(f"bad AIM file name {p['file']!r}")
     return m
 

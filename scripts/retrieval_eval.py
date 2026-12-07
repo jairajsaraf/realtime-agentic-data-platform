@@ -476,15 +476,19 @@ def _evaluators():
     return [make("recall@1", "recall@1"), make("recall@5", "recall@5"), make("mrr", "mrr")]
 
 
-_LS_FAIL = re.compile(
-    r"Failed to ([A-Z]+) (/[\w/.-]*) in LangSmith API.*?\b([1-5]\d\d) (?:Client|Server) Error"
-)
+# langsmith 0.14.11 words its errors several ways ("Failed to GET /x", "Authentication failed
+# for /x", "Server error (500) caused failure to POST /x"); each embeds requests' "NNN ... Error".
+_LS_STATUS = re.compile(r"\b([1-5]\d\d) (?:Client|Server) Error")
+_LS_OP = re.compile(r"\b(?:(GET|POST|PUT|PATCH|DELETE) |for )(/[\w/-]*)")
 
 
 def _ls_reason(exc: Exception) -> str:
     """Exception class plus method, path and HTTP status: never the body, URL query or headers."""
-    m = _LS_FAIL.search(str(exc))
-    return f"{type(exc).__name__} ({m[1]} {m[2]}: HTTP {m[3]})" if m else type(exc).__name__
+    text = str(exc)
+    op, code = _LS_OP.search(text), _LS_STATUS.search(text)
+    where = " ".join(x for x in op.groups() if x) if op else ""
+    detail = "; ".join(x for x in (where, code and f"HTTP {code[1]}") if x)
+    return f"{type(exc).__name__} ({detail})" if detail else type(exc).__name__
 
 
 def upload(client, questions: list[dict], sha: str, raw: dict, log=print) -> dict:

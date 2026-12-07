@@ -62,6 +62,8 @@ jobs:
           RTDP_DOCS_OPENSEARCH_AUTH: ${{ secrets.RTDP_DOCS_OPENSEARCH_AUTH }}
           RTDP_LANGSMITH_API_KEY: ${{ secrets.RTDP_LANGSMITH_API_KEY }}
           RTDP_DOCS_OPENSEARCH_URL: ${{ vars.RTDP_DOCS_OPENSEARCH_URL }}
+          # A workspace-scoped key answers 403 unless the client names its workspace; the SDK reads this.
+          LANGSMITH_WORKSPACE_ID: ${{ vars.LANGSMITH_WORKSPACE_ID }}
         run: uv run --no-sync python scripts/retrieval_eval.py --upload --out results/retrieval_eval.json
       - name: Promote (guarded by the eval result)
         env:

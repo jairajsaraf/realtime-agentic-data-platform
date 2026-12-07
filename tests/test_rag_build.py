@@ -9,6 +9,7 @@ pytest.importorskip("langchain_text_splitters")
 pytest.importorskip("opensearchpy")
 
 from rtdp.rag import build as rb  # noqa: E402
+from rtdp.rag import store as store_mod  # noqa: E402
 from rtdp.rag.chunk import CHUNK_MAX_CHARS, Chunk, chunk_sections  # noqa: E402
 from rtdp.rag.parse import Section  # noqa: E402
 from rtdp.rag.store import (  # noqa: E402
@@ -439,3 +440,44 @@ def test_inference_embeddings_batches_and_input_types():
     assert calls == [(EMBED_BATCH, "passage"), (4, "passage")]
     assert len(out) == EMBED_BATCH + 4 and out[0] == [2.0] and out[1] == [1.0]
     assert e.embed_query("q") == [2.0] and calls[-1] == (1, "query")
+
+
+class _HTTPError(Exception):
+    def __init__(self, status):
+        self.status = status
+
+
+def _flaky_stores(fails, status):
+    calls = []
+
+    def embed(batch):
+        calls.append(len(batch))
+        if len(calls) <= fails:
+            raise _HTTPError(status)
+        return [[0.0]] * len(batch)
+
+    return Stores(FakeIndex(), FakeOS(), "rtdp-docs", embed, os_bulk=fake_bulk), calls
+
+
+def test_embed_retries_rate_limit_then_succeeds(monkeypatch):
+    slept = []
+    monkeypatch.setattr(store_mod.time, "sleep", slept.append)
+    stores, calls = _flaky_stores(2, 429)
+    assert stores.embed_texts(["a", "b"]) == [[0.0], [0.0]]
+    assert len(calls) == 3 and slept == [store_mod.EMBED_RETRY_S] * 2
+
+
+def test_embed_retries_are_bounded_and_report_status(monkeypatch):
+    monkeypatch.setattr(store_mod.time, "sleep", lambda s: None)
+    stores, calls = _flaky_stores(10**6, 429)
+    with pytest.raises(StoreError, match=r"embed failed against pinecone: _HTTPError \(HTTP 429\)"):
+        stores.embed_texts(["a"])
+    assert len(calls) == store_mod.EMBED_RETRIES
+
+
+def test_embed_does_not_retry_other_errors(monkeypatch):
+    monkeypatch.setattr(store_mod.time, "sleep", lambda s: pytest.fail("slept"))
+    stores, calls = _flaky_stores(1, 400)
+    with pytest.raises(StoreError, match=r"\(HTTP 400\)"):
+        stores.embed_texts(["a"])
+    assert len(calls) == 1

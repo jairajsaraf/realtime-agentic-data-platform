@@ -7,6 +7,7 @@ Credentials never appear in raised errors: failures are re-raised naming the hos
 from __future__ import annotations
 
 import json
+import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from urllib.parse import urlsplit
@@ -16,6 +17,10 @@ from .chunk import EMBED_DIM, EMBED_MODEL, Chunk
 META_NS = "_meta"
 META_ID = "active"
 EMBED_BATCH = 96
+# Starter allows 250K passage tokens/min (about five full batches), then answers 429; wait it out.
+# A monthly-quota 429 looks the same, so the retries stay bounded.
+EMBED_RETRIES = 10
+EMBED_RETRY_S = 20.0
 
 
 class PineconeInferenceEmbeddings:
@@ -79,7 +84,9 @@ def guarded(op: str, host: str) -> Iterator[None]:
     except Exception as exc:
         exc.args = ()  # the original stays in __context__; scrub what it carried
         exc.__traceback__ = None
-        err = StoreError(f"{op} failed against {host}: {type(exc).__name__}")
+        status = getattr(exc, "status", None)  # an HTTP code is safe to report
+        code = f" (HTTP {status})" if isinstance(status, int) else ""
+        err = StoreError(f"{op} failed against {host}: {type(exc).__name__}{code}")
     raise err from None
 
 
@@ -149,8 +156,18 @@ class Stores:
         out: list[list[float]] = []
         with guarded("embed", "pinecone"):
             for i in range(0, len(texts), EMBED_BATCH):
-                out += self.embed(texts[i : i + EMBED_BATCH])
+                out += self._embed_retrying(texts[i : i + EMBED_BATCH])
         return out
+
+    def _embed_retrying(self, batch: list[str]) -> list[list[float]]:
+        for attempt in range(EMBED_RETRIES):
+            try:
+                return self.embed(batch)
+            except Exception as exc:
+                if getattr(exc, "status", None) != 429 or attempt == EMBED_RETRIES - 1:
+                    raise
+                time.sleep(EMBED_RETRY_S)  # looked up per call so tests can patch it
+        raise AssertionError("unreachable")
 
     def upsert(self, version: str, chunks: list[Chunk], vectors: list[list[float]]) -> None:
         recs = [

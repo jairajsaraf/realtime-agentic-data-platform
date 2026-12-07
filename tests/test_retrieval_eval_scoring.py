@@ -678,3 +678,54 @@ def test_main_bm25_exits_2_when_version_not_built(tmp_path, monkeypatch):
 def test_main_bm25_exits_2_when_opensearch_unset(tmp_path, monkeypatch):
     code, out, calls = _bm25_only(tmp_path, monkeypatch, configured=False)
     assert code == 2 and not out.exists() and calls["index"] is None
+
+
+def test_langsmith_failure_logs_status_but_no_body():
+    class Forbidden(Exception):
+        pass
+
+    msg = (
+        "Failed to GET /datasets in LangSmith API. HTTPError('403 Client Error: Forbidden for url: "
+        'https://api.smith.langchain.com/datasets?name=rtdp\', \'{"detail":"tok-s3cret"}\')'
+    )
+
+    class Client(FakeLS):
+        def has_dataset(self, *, dataset_name):
+            raise Forbidden(msg)
+
+    lines = []
+    info = ev.upload(Client(), [], "0" * 64, {"fts5": {}}, log=lines.append)
+    assert info["dataset"] is None
+    assert lines == ["LangSmith dataset step failed: Forbidden (GET /datasets; HTTP 403)"]
+    assert ev._ls_reason(RuntimeError("langsmith down")) == "RuntimeError"
+
+
+_URL = "https://api.smith.langchain.com"
+
+
+@pytest.mark.parametrize(
+    ("msg", "want"),
+    [
+        (
+            f"Authentication failed for /datasets. HTTPError('401 Client Error: Unauthorized for "
+            f'url: {_URL}/datasets\', \'{{"detail":"tok-s3cret"}}\')',
+            "E (/datasets; HTTP 401)",
+        ),
+        (
+            f"Rate limit exceeded for /examples/bulk. HTTPError('429 Client Error: Too Many "
+            f"Requests for url: {_URL}/examples/bulk', 'slow down /tok-s3cret')",
+            "E (/examples/bulk; HTTP 429)",
+        ),
+        (
+            f"Server error (500) caused failure to POST /datasets in LangSmith API. "
+            f"HTTPError('500 Server Error: Internal Server Error for url: {_URL}/datasets', '')",
+            "E (POST /datasets; HTTP 500)",
+        ),
+        ("No tenant ID found", "E"),
+    ],
+)
+def test_ls_reason_covers_langsmith_message_forms(msg, want):
+    class E(Exception):
+        pass
+
+    assert ev._ls_reason(E(msg)) == want

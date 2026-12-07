@@ -1,0 +1,403 @@
+{
+  "stack": [
+    {
+      "name": "iceberg",
+      "repo": "apache/iceberg",
+      "commit": "bdeb3627537e2f4418553c7af4b7ee64774a0318",
+      "include": [
+        "docs/docs"
+      ],
+      "exclude": [],
+      "licence": "Apache-2.0",
+      "licence_file": "LICENSE",
+      "strip_prefix": "docs/docs/",
+      "url_base": "https://iceberg.apache.org/docs/latest/",
+      "url_suffix": "/"
+    },
+    {
+      "name": "pyiceberg",
+      "repo": "apache/iceberg-python",
+      "commit": "9abf5b1919f5767b8bd70a8fc9135183a7026257",
+      "include": [
+        "mkdocs/docs"
+      ],
+      "exclude": [],
+      "licence": "Apache-2.0",
+      "licence_file": "LICENSE",
+      "strip_prefix": "mkdocs/docs/",
+      "url_base": "https://py.iceberg.apache.org/",
+      "url_suffix": "/"
+    },
+    {
+      "name": "duckdb",
+      "repo": "duckdb/duckdb-web",
+      "commit": "1003cfafed3b075ab670be5fde5275f59c948f22",
+      "include": [
+        "docs/2.0"
+      ],
+      "exclude": [
+        "docs/2.0/clients/c/*",
+        "docs/2.0/clients/[!pc]*",
+        "docs/2.0/dev/*",
+        "docs/2.0/core_extensions/spatial/*",
+        "docs/2.0/extensions/thirdparty_extensions*"
+      ],
+      "licence": "MIT",
+      "licence_file": "LICENSE",
+      "strip_prefix": "docs/2.0/",
+      "url_base": "https://duckdb.org/docs/stable/",
+      "url_suffix": "",
+      "exclude_reasons": {
+        "docs/2.0/clients/c/*": "C/C++ client API reference, non-Python",
+        "docs/2.0/clients/[!pc]*": "non-Python clients (java, wasm, go, rust, cli, r, node, odbc, adbc)",
+        "docs/2.0/dev/*": "contributor and build docs",
+        "docs/2.0/core_extensions/spatial/*": "spatial reference, off-topic",
+        "docs/2.0/extensions/thirdparty_extensions*": "community extension lists"
+      }
+    },
+    {
+      "name": "fastapi",
+      "repo": "fastapi/fastapi",
+      "commit": "0124309edd2a59c8413716739e267c4f4e6e2d14",
+      "include": [
+        "docs/en/docs"
+      ],
+      "exclude": [
+        "docs/en/docs/release-notes.md"
+      ],
+      "licence": "MIT",
+      "licence_file": "LICENSE",
+      "strip_prefix": "docs/en/docs/",
+      "url_base": "https://fastapi.tiangolo.com/",
+      "url_suffix": "/",
+      "exclude_reasons": {
+        "docs/en/docs/release-notes.md": "changelog"
+      }
+    },
+    {
+      "name": "langchain",
+      "repo": "langchain-ai/docs",
+      "commit": "020f134e2c299cda7a57dcf0b65ccce2f5c91a8e",
+      "include": [
+        "src"
+      ],
+      "exclude": [
+        "src/oss/javascript",
+        "src/snippets/code-samples",
+        "src/snippets/*-js.mdx",
+        "src/snippets/*-ts.mdx",
+        "src/oss/python/integrations/*",
+        "src/langsmith/*changelog.mdx",
+        "src/snippets/langsmith/fleet-changelog.mdx",
+        "src/snippets/oss/python-*-downloads.mdx",
+        "src/oss/deepagents/*",
+        "src/snippets/langsmith/smithdb-migration/*",
+        "src/oss/contributing/*",
+        "src/oss/python/migrate/*",
+        "src/langsmith/fleet/*"
+      ],
+      "licence": "MIT",
+      "licence_file": "LICENSE",
+      "strip_prefix": "src/",
+      "url_base": "https://docs.langchain.com/",
+      "url_suffix": "",
+      "exclude_reasons": {
+        "src/oss/python/integrations/*": "per-provider third-party integration pages",
+        "src/langsmith/*changelog.mdx": "LangSmith release notes",
+        "src/snippets/langsmith/fleet-changelog.mdx": "release notes",
+        "src/snippets/oss/python-*-downloads.mdx": "auto-generated download tables",
+        "src/oss/deepagents/*": "separate deepagents library",
+        "src/snippets/langsmith/smithdb-migration/*": "self-hosted DB migration snippets",
+        "src/oss/contributing/*": "contributor pages",
+        "src/oss/python/migrate/*": "old-version migration guides",
+        "src/langsmith/fleet/*": "LangSmith Fleet product pages"
+      },
+      "reinclude": [
+        "src/oss/python/integrations/chat/openai.mdx",
+        "src/oss/python/integrations/vectorstores/pinecone.mdx",
+        "src/oss/python/integrations/embeddings/pinecone.mdx",
+        "src/oss/python/integrations/retrievers/pinecone_rerank.mdx"
+      ]
+    }
+  ],
+  "aim": {
+    "licence": "public-domain-us-gov",
+    "licence_note": "That the AIM is a work of the US Government is inferred; the FAA does not state it. Pages carry a generic copyright meta tag.",
+    "index_url": "https://www.faa.gov/air_traffic/publications/atpubs/aim_html/",
+    "effective_date": "2026-07-09",
+    "pages": [
+      {
+        "file": "appendix_1.html",
+        "url": "https://www.faa.gov/air_traffic/publications/atpubs/aim_html/appendix_1.html",
+        "sha256": "1bdd27afb67e6d575c2a672e5529d7e84ffcadc7f95d939d2e07b977e3b8e72c"
+      },
+      {
+        "file": "appendix_2.html",
+        "url": "https://www.faa.gov/air_traffic/publications/atpubs/aim_html/appendix_2.html",
+        "sha256": "c58939a3b60b822f51fa4eb80837139ff3c81745cfc4dd8636462022c3b31cc0"
+      },
+      {
+        "file": "appendix_3.html",
+        "url": "https://www.faa.gov/air_traffic/publications/atpubs/aim_html/appendix_3.html",
+        "sha256": "bff4bcaf43248c75c0504c25d191aa2108c5ba72f414556037af16be5565ceef"
+      },
+      {
+        "file": "appendix_4.html",
+        "url": "https://www.faa.gov/air_traffic/publications/atpubs/aim_html/appendix_4.html",
+        "sha256": "c6c7c07aff8c8e9572ad43d7daa9879e2678ea9b2b19376c6fe87118874ad6a6"
+      },
+      {
+        "file": "appendix_5.html",
+        "url": "https://www.faa.gov/air_traffic/publications/atpubs/aim_html/appendix_5.html",
+        "sha256": "fc324bd4e2e2878eaa22d443609e87bf70064dd5e747475c9e937db4e992a3e9"
+      },
+      {
+        "file": "chap0_section_0.html",
+        "url": "https://www.faa.gov/air_traffic/publications/atpubs/aim_html/chap0_section_0.html",
+        "sha256": "de5da428c4062cc75cfcdd656fd0c52625bac2bc2be0f38382021de24c3d823e"
+      },
+      {
+        "file": "chap10_section_1.html",
+        "url": "https://www.faa.gov/air_traffic/publications/atpubs/aim_html/chap10_section_1.html",
+        "sha256": "e6aebc9964a36b7bf77815a3fa03ca0cedb49d471dce1514320203130802ba8d"
+      },
+      {
+        "file": "chap10_section_2.html",
+        "url": "https://www.faa.gov/air_traffic/publications/atpubs/aim_html/chap10_section_2.html",
+        "sha256": "ab2fb79ba7a3973c4f985ef334eb5f0dbacb867308de848de371d7e16f3565d7"
+      },
+      {
+        "file": "chap11_section_1.html",
+        "url": "https://www.faa.gov/air_traffic/publications/atpubs/aim_html/chap11_section_1.html",
+        "sha256": "82d850511cf7c0df6bf16f3cffa6bc915fdc9886928c7324e99bb4e028da5b44"
+      },
+      {
+        "file": "chap11_section_2.html",
+        "url": "https://www.faa.gov/air_traffic/publications/atpubs/aim_html/chap11_section_2.html",
+        "sha256": "2d8503da973103a37b2faecd0a606f90b9d5d75e94f845112e50341ab492ec92"
+      },
+      {
+        "file": "chap11_section_3.html",
+        "url": "https://www.faa.gov/air_traffic/publications/atpubs/aim_html/chap11_section_3.html",
+        "sha256": "fd6aeab5ca5b885dd49de41c039dcc24959893b775a45c5f4f725d9d6b3d72eb"
+      },
+      {
+        "file": "chap11_section_4.html",
+        "url": "https://www.faa.gov/air_traffic/publications/atpubs/aim_html/chap11_section_4.html",
+        "sha256": "e53a93e8532b3aa18798f4f2b2deea20da13a2e18045f42df88d89aac1f90059"
+      },
+      {
+        "file": "chap11_section_5.html",
+        "url": "https://www.faa.gov/air_traffic/publications/atpubs/aim_html/chap11_section_5.html",
+        "sha256": "3bc339293805acf221993e111552c094cbb1444d9d499aed8d8247ef2ae1c712"
+      },
+      {
+        "file": "chap11_section_6.html",
+        "url": "https://www.faa.gov/air_traffic/publications/atpubs/aim_html/chap11_section_6.html",
+        "sha256": "c2655725d66f69ed509a9033e4e84ecb6cc302d15d43d9c870b68682301649bc"
+      },
+      {
+        "file": "chap11_section_7.html",
+        "url": "https://www.faa.gov/air_traffic/publications/atpubs/aim_html/chap11_section_7.html",
+        "sha256": "de6e932fd23f3276887fd71847d7d7d2e263b962568cc58cd6eff16a8f36b6eb"
+      },
+      {
+        "file": "chap11_section_8.html",
+        "url": "https://www.faa.gov/air_traffic/publications/atpubs/aim_html/chap11_section_8.html",
+        "sha256": "95249e5d4d7ada2e4483f0570fdc0ca0a672a2e50859cc69fb0b9975752ef169"
+      },
+      {
+        "file": "chap1_section_1.html",
+        "url": "https://www.faa.gov/air_traffic/publications/atpubs/aim_html/chap1_section_1.html",
+        "sha256": "471cdf4b696ed24d5a8bc1e4b5cdc4ccbe5f515d79ed6c53d765fe311bc3f9c2"
+      },
+      {
+        "file": "chap1_section_2.html",
+        "url": "https://www.faa.gov/air_traffic/publications/atpubs/aim_html/chap1_section_2.html",
+        "sha256": "db53a503d285e5ee6b690ead8c019820dd1d7214cd5cc8bdb896fb833d1694f3"
+      },
+      {
+        "file": "chap2_section_1.html",
+        "url": "https://www.faa.gov/air_traffic/publications/atpubs/aim_html/chap2_section_1.html",
+        "sha256": "8f130160c9ffaf399b7f3de5f3f0ed282bf268f838f81fa3ad57c585dbb8206d"
+      },
+      {
+        "file": "chap2_section_2.html",
+        "url": "https://www.faa.gov/air_traffic/publications/atpubs/aim_html/chap2_section_2.html",
+        "sha256": "2afa1f8791229a9f48fc7e0b4bf77ab95d782eb1280df2808bdbee701598bf55"
+      },
+      {
+        "file": "chap2_section_3.html",
+        "url": "https://www.faa.gov/air_traffic/publications/atpubs/aim_html/chap2_section_3.html",
+        "sha256": "d456bcaf62de14a3cb23e9e2dd004855a2ba6e3471cfd602459ca3f0aa32586d"
+      },
+      {
+        "file": "chap3_section_1.html",
+        "url": "https://www.faa.gov/air_traffic/publications/atpubs/aim_html/chap3_section_1.html",
+        "sha256": "8c2f6040eec399e5a00504ac07755b7dc070694094673229f5ca69b928d60743"
+      },
+      {
+        "file": "chap3_section_2.html",
+        "url": "https://www.faa.gov/air_traffic/publications/atpubs/aim_html/chap3_section_2.html",
+        "sha256": "e70e0842b631132db6dd11748cd0477d8aa26c8e1dac9ca4b3ec17955bcf53ce"
+      },
+      {
+        "file": "chap3_section_3.html",
+        "url": "https://www.faa.gov/air_traffic/publications/atpubs/aim_html/chap3_section_3.html",
+        "sha256": "c4bdbcdf8d26a94d1e68fa02724085cb9203885d24c4f4824d8ecd2d81aa8d20"
+      },
+      {
+        "file": "chap3_section_4.html",
+        "url": "https://www.faa.gov/air_traffic/publications/atpubs/aim_html/chap3_section_4.html",
+        "sha256": "dc43215f1425cada58b7a93cdb81d615d0cbad83392c1a22afabecdcf5307182"
+      },
+      {
+        "file": "chap3_section_5.html",
+        "url": "https://www.faa.gov/air_traffic/publications/atpubs/aim_html/chap3_section_5.html",
+        "sha256": "915f2da12ae54ec52f2760e104150e5132828f8cc9552ca8d35afd70168ef99a"
+      },
+      {
+        "file": "chap4_section_1.html",
+        "url": "https://www.faa.gov/air_traffic/publications/atpubs/aim_html/chap4_section_1.html",
+        "sha256": "dccf566419e967c74638035642d4466bb6428ad1f8533dba5b8e9695fe5d020f"
+      },
+      {
+        "file": "chap4_section_2.html",
+        "url": "https://www.faa.gov/air_traffic/publications/atpubs/aim_html/chap4_section_2.html",
+        "sha256": "bc57ea161962555803766d94b103b6920cd0844a4f0793888c81629a774b1aa1"
+      },
+      {
+        "file": "chap4_section_3.html",
+        "url": "https://www.faa.gov/air_traffic/publications/atpubs/aim_html/chap4_section_3.html",
+        "sha256": "c619bc8203751a60415e34ef2c43b4d3a83139d04aab3a87326db078a86aa661"
+      },
+      {
+        "file": "chap4_section_4.html",
+        "url": "https://www.faa.gov/air_traffic/publications/atpubs/aim_html/chap4_section_4.html",
+        "sha256": "58c7d1649da9328164bb47bbcf245dbe5137dff4138f9725a3f32f51be74cfab"
+      },
+      {
+        "file": "chap4_section_5.html",
+        "url": "https://www.faa.gov/air_traffic/publications/atpubs/aim_html/chap4_section_5.html",
+        "sha256": "04abfdc1d01dbccd1f89d8654ed02bd84d1ef679d3433a04297d0bdf7a065160"
+      },
+      {
+        "file": "chap4_section_6.html",
+        "url": "https://www.faa.gov/air_traffic/publications/atpubs/aim_html/chap4_section_6.html",
+        "sha256": "e99e23f61bf48e8c2f05bca7f7a0413b9197d7e69ddb1880f0230b8099de7276"
+      },
+      {
+        "file": "chap4_section_7.html",
+        "url": "https://www.faa.gov/air_traffic/publications/atpubs/aim_html/chap4_section_7.html",
+        "sha256": "17bd3094f1fce7461d22a3f781f741040c424fcb81af5409b961074d1d62137e"
+      },
+      {
+        "file": "chap5_section_1.html",
+        "url": "https://www.faa.gov/air_traffic/publications/atpubs/aim_html/chap5_section_1.html",
+        "sha256": "84074f19f7616b09163edc7ccd270df3bb3bc8537826f362bff867e626441400"
+      },
+      {
+        "file": "chap5_section_2.html",
+        "url": "https://www.faa.gov/air_traffic/publications/atpubs/aim_html/chap5_section_2.html",
+        "sha256": "a168861cebb8ffc7b011391c735c70af1f5ac139ddbbd98bb25bc8ca46c2adef"
+      },
+      {
+        "file": "chap5_section_3.html",
+        "url": "https://www.faa.gov/air_traffic/publications/atpubs/aim_html/chap5_section_3.html",
+        "sha256": "7096dea3a800020df7e4a667b60a468a782aa024211303fb9bf231d8c07d7c86"
+      },
+      {
+        "file": "chap5_section_4.html",
+        "url": "https://www.faa.gov/air_traffic/publications/atpubs/aim_html/chap5_section_4.html",
+        "sha256": "f0779823edb9e42d1d59851c6e6ef5d51ab17b96acb4c6e8dfc7515ced67c36e"
+      },
+      {
+        "file": "chap5_section_5.html",
+        "url": "https://www.faa.gov/air_traffic/publications/atpubs/aim_html/chap5_section_5.html",
+        "sha256": "d8247a069492ec48dee8468595340114124402404467c9386294d04d28704743"
+      },
+      {
+        "file": "chap5_section_6.html",
+        "url": "https://www.faa.gov/air_traffic/publications/atpubs/aim_html/chap5_section_6.html",
+        "sha256": "bcad0ab916b5fe74ed06d00a7cdc71f46279e575aff8bcd686534291a5ef36e8"
+      },
+      {
+        "file": "chap6_section_1.html",
+        "url": "https://www.faa.gov/air_traffic/publications/atpubs/aim_html/chap6_section_1.html",
+        "sha256": "781f545964f4ed5271fde3d803e638d678cc102af2edd445b348f594f171d177"
+      },
+      {
+        "file": "chap6_section_2.html",
+        "url": "https://www.faa.gov/air_traffic/publications/atpubs/aim_html/chap6_section_2.html",
+        "sha256": "8aabaaae96a1bf400c47b1ce325089ea2574c74768f90b00aa5e3cabea661eac"
+      },
+      {
+        "file": "chap6_section_3.html",
+        "url": "https://www.faa.gov/air_traffic/publications/atpubs/aim_html/chap6_section_3.html",
+        "sha256": "8990ad29884faacbd6a24af12d04c8b3d2b5c51703f8f00713b387143c03c1ea"
+      },
+      {
+        "file": "chap6_section_4.html",
+        "url": "https://www.faa.gov/air_traffic/publications/atpubs/aim_html/chap6_section_4.html",
+        "sha256": "613507a5dbe161b782562c85bc23a5c1ff7c7bdfd721347ed32884632616b743"
+      },
+      {
+        "file": "chap6_section_5.html",
+        "url": "https://www.faa.gov/air_traffic/publications/atpubs/aim_html/chap6_section_5.html",
+        "sha256": "c5faf4b12bfe7888ace451709068dbab208663e11996bf4a075e2dcc8af86a6e"
+      },
+      {
+        "file": "chap7_section_1.html",
+        "url": "https://www.faa.gov/air_traffic/publications/atpubs/aim_html/chap7_section_1.html",
+        "sha256": "ba0db458a7422d1d90c812de79abaf41bba5cb9023ba18a284a566ca38a02b89"
+      },
+      {
+        "file": "chap7_section_2.html",
+        "url": "https://www.faa.gov/air_traffic/publications/atpubs/aim_html/chap7_section_2.html",
+        "sha256": "45ffe68fe3fa613cdd1a8314e309c8815eac413abf7233440d15d974b7ebba57"
+      },
+      {
+        "file": "chap7_section_3.html",
+        "url": "https://www.faa.gov/air_traffic/publications/atpubs/aim_html/chap7_section_3.html",
+        "sha256": "8ccccad8ba1f6c6811e6e0432b61de19d4a5b7606507ebc429c83e884b9b2d2d"
+      },
+      {
+        "file": "chap7_section_4.html",
+        "url": "https://www.faa.gov/air_traffic/publications/atpubs/aim_html/chap7_section_4.html",
+        "sha256": "9d59cac1cdaf8635440efe3118d688e33a12f5b06a9288104d92463707540eeb"
+      },
+      {
+        "file": "chap7_section_5.html",
+        "url": "https://www.faa.gov/air_traffic/publications/atpubs/aim_html/chap7_section_5.html",
+        "sha256": "91664135948ebe6f4fdb73d4438fefb1787c3255ab6aec3820a57046f55ec52f"
+      },
+      {
+        "file": "chap7_section_6.html",
+        "url": "https://www.faa.gov/air_traffic/publications/atpubs/aim_html/chap7_section_6.html",
+        "sha256": "1c3484264f3241d26154d5fa1882a1af2d549fb17cae55926fb50d2691286ff2"
+      },
+      {
+        "file": "chap7_section_7.html",
+        "url": "https://www.faa.gov/air_traffic/publications/atpubs/aim_html/chap7_section_7.html",
+        "sha256": "91769b87dc0a4431d9d91487b150659a517ddaa9374639211e2314e39b9f6e49"
+      },
+      {
+        "file": "chap8_section_1.html",
+        "url": "https://www.faa.gov/air_traffic/publications/atpubs/aim_html/chap8_section_1.html",
+        "sha256": "18e2326bd6ab8e51b7f26f0735f25cab424cb6d8208475aefd2c959ed3d94ed2"
+      },
+      {
+        "file": "chap9_section_1.html",
+        "url": "https://www.faa.gov/air_traffic/publications/atpubs/aim_html/chap9_section_1.html",
+        "sha256": "991957b05502a12f71a9abd859d12530e936c2222f72100404ddecbe00b609f9"
+      }
+    ],
+    "licence_basis": "17 U.S.C. 105 (https://www.copyright.gov/title17/92chap1.html)",
+    "scope_note": "Content pages only: chap0_section_0, chapN_section_M, appendix_1..5. The chap_N.html tables of contents and index.html are skipped."
+  },
+  "notes": {
+    "duckdb": "docs/current and docs/lts in duckdb-web hold only clients/; the full docs of the latest release live in docs/2.0 (latest_short_duckdb_version 2.0). Older versions are excluded by not listing them.",
+    "langchain": "No versioned copies found in src/; the JavaScript duplicate and the code-sample snippets are excluded.",
+    "aim": "pages is empty: faa.gov returned 403 to the declared rtdp-docs-fetch User-Agent, so no sha256 pins could be computed. Fill pages as {file, url, sha256} and effective_date, then re-run fetch."
+  }
+}

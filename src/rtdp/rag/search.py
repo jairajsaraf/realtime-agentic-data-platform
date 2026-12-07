@@ -163,23 +163,16 @@ def _connect(settings) -> dict:
     if ck in _CACHE:
         return _CACHE[ck]
     _imports()
-    from langchain_pinecone import PineconeEmbeddings
     from pinecone import Pinecone
 
-    from .chunk import EMBED_DIM, EMBED_MODEL
-    from .store import _os_client
+    from .store import PineconeInferenceEmbeddings, _os_client
 
     try:
         pc = Pinecone(api_key=key.get_secret_value())
         conn = {
             "index": pc.Index(settings.docs_index_prefix),
             "infer": pc.inference,
-            "embed": PineconeEmbeddings(
-                model=EMBED_MODEL,
-                dimension=EMBED_DIM,
-                pinecone_api_key=key,
-                query_params={"input_type": "query", "truncate": "END"},
-            ),
+            "embed": PineconeInferenceEmbeddings(pc),
             "prefix": settings.docs_index_prefix,
             "os": None,
         }

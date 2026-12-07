@@ -308,7 +308,6 @@ def test_noop_build_registers_missing_version(tmp_path, corpus):
 
 
 def test_make_stores_only_build_creates_index_and_embedder(monkeypatch):
-    import langchain_pinecone
     import pinecone
     from pydantic import SecretStr
 
@@ -330,12 +329,12 @@ def test_make_stores_only_build_creates_index_and_embedder(monkeypatch):
             return FakeIndex()
 
     class FakeEmb:
-        def __init__(self, **kw):
+        def __init__(self, client):
             log.append("embeddings")
             self.embed_documents = lambda t: []
 
     monkeypatch.setattr(pinecone, "Pinecone", FakePC)
-    monkeypatch.setattr(langchain_pinecone, "PineconeEmbeddings", FakeEmb)
+    monkeypatch.setattr("rtdp.rag.store.PineconeInferenceEmbeddings", FakeEmb)
     s = SimpleNamespace(
         docs_pinecone_api_key=SecretStr("k"),
         docs_opensearch_url="http://localhost:9200",
@@ -406,3 +405,37 @@ def test_build_fails_without_meta_when_never_visible(tmp_path, corpus, monkeypat
     with pytest.raises(StoreError, match="did not reach 2 vectors"):
         rb.build(stores, tmp_path, {}, tmp_path)
     assert stores.read_meta()["versions"] == []
+
+
+def test_inference_embeddings_real_client_offline_and_no_langchain_embeddings():
+    import pathlib
+
+    pinecone = pytest.importorskip("pinecone")
+    from rtdp.rag.store import PineconeInferenceEmbeddings
+
+    PineconeInferenceEmbeddings(pinecone.Pinecone(api_key="dummy"))  # the old class raised here
+    root = pathlib.Path(__file__).resolve().parents[1]
+    for d in ("src/rtdp/rag", "scripts"):
+        for f in (root / d).rglob("*.py"):
+            assert "PineconeEmbeddings" not in f.read_text(encoding="utf-8"), f
+
+
+def test_inference_embeddings_batches_and_input_types():
+    from rtdp.rag.store import EMBED_BATCH, PineconeInferenceEmbeddings
+
+    calls = []
+
+    class Inf:
+        def embed(self, model, inputs, parameters):
+            calls.append((len(inputs), parameters["input_type"]))
+            items = [
+                {"values": [1.0]} if i % 2 else SimpleNamespace(values=[2.0])
+                for i in range(len(inputs))
+            ]
+            return SimpleNamespace(data=items)
+
+    e = PineconeInferenceEmbeddings(SimpleNamespace(inference=Inf()))
+    out = e.embed_documents(["t"] * (EMBED_BATCH + 4))
+    assert calls == [(EMBED_BATCH, "passage"), (4, "passage")]
+    assert len(out) == EMBED_BATCH + 4 and out[0] == [2.0] and out[1] == [1.0]
+    assert e.embed_query("q") == [2.0] and calls[-1] == (1, "query")

@@ -292,7 +292,6 @@ def test_no_key_is_unavailable():
 
 
 def test_connect_builds_clients_once_without_network(monkeypatch):
-    import langchain_pinecone
     import pinecone
 
     class FakePC:  # the real ones call the Pinecone API on construction / Index()
@@ -303,7 +302,7 @@ def test_connect_builds_clients_once_without_network(monkeypatch):
             return name
 
     monkeypatch.setattr(pinecone, "Pinecone", FakePC)
-    monkeypatch.setattr(langchain_pinecone, "PineconeEmbeddings", lambda **kw: FakeEmb())
+    monkeypatch.setattr("rtdp.rag.store.PineconeInferenceEmbeddings", lambda pc: FakeEmb())
     rs._CACHE.clear()
     s = Settings(docs_pinecone_api_key=SecretStr(SECRET))
     conn = rs._connect(s)

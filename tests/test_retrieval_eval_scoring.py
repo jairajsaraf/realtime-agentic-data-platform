@@ -678,3 +678,23 @@ def test_main_bm25_exits_2_when_version_not_built(tmp_path, monkeypatch):
 def test_main_bm25_exits_2_when_opensearch_unset(tmp_path, monkeypatch):
     code, out, calls = _bm25_only(tmp_path, monkeypatch, configured=False)
     assert code == 2 and not out.exists() and calls["index"] is None
+
+
+def test_langsmith_failure_logs_status_but_no_body():
+    class Forbidden(Exception):
+        pass
+
+    msg = (
+        "Failed to GET /datasets in LangSmith API. HTTPError('403 Client Error: Forbidden for url: "
+        'https://api.smith.langchain.com/datasets?name=rtdp\', \'{"detail":"tok-s3cret"}\')'
+    )
+
+    class Client(FakeLS):
+        def has_dataset(self, *, dataset_name):
+            raise Forbidden(msg)
+
+    lines = []
+    info = ev.upload(Client(), [], "0" * 64, {"fts5": {}}, log=lines.append)
+    assert info["dataset"] is None
+    assert lines == ["LangSmith dataset step failed: Forbidden (GET /datasets: HTTP 403)"]
+    assert ev._ls_reason(RuntimeError("langsmith down")) == "RuntimeError"

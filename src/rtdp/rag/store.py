@@ -16,6 +16,36 @@ from .chunk import EMBED_DIM, EMBED_MODEL, Chunk
 META_NS = "_meta"
 META_ID = "active"
 EMBED_BATCH = 96
+
+
+class PineconeInferenceEmbeddings:
+    """Duck-typed embeddings (embed_documents/embed_query) over pinecone's inference.embed.
+
+    Replaces langchain-pinecone 0.2.13 embeddings: its validator needs pinecone>=7's
+    inference.list_models, absent from the pinned 6.0.2. No network call on construction.
+    """
+
+    def __init__(self, client):
+        self._inference = client.inference
+
+    def _embed(self, texts: list[str], input_type: str) -> list[list[float]]:
+        res = self._inference.embed(
+            model=EMBED_MODEL,
+            inputs=texts,
+            parameters={"input_type": input_type, "truncate": "END"},
+        )
+        return [list(d["values"] if isinstance(d, dict) else d.values) for d in res.data]
+
+    def embed_documents(self, texts: list[str]) -> list[list[float]]:
+        out: list[list[float]] = []
+        for i in range(0, len(texts), EMBED_BATCH):
+            out += self._embed(texts[i : i + EMBED_BATCH], "passage")
+        return out
+
+    def embed_query(self, text: str) -> list[float]:
+        return self._embed([text], "query")[0]
+
+
 UPSERT_BATCH = 100  # hard max records per upsert
 UPSERT_BYTES = 1_500_000  # Pinecone caps a request at 2 MB; stay well under
 _META_VECTOR = [1.0 / EMBED_DIM**0.5] * EMBED_DIM  # cosine rejects zero vectors
@@ -242,15 +272,7 @@ def make_stores(settings, build: bool = False) -> Stores:
         if not missing:
             index = pc.Index(name)
         if build:
-            from langchain_pinecone import PineconeEmbeddings
-
-            emb = PineconeEmbeddings(
-                model=EMBED_MODEL,
-                dimension=EMBED_DIM,
-                pinecone_api_key=key,
-                document_params={"input_type": "passage", "truncate": "END"},
-                query_params={"input_type": "query", "truncate": "END"},
-            ).embed_documents
+            emb = PineconeInferenceEmbeddings(pc).embed_documents
     if missing:
         raise StoreError(
             f"Pinecone index {name!r} does not exist; run `rtdp docs-index build` first"

@@ -1584,8 +1584,9 @@ then evaluates and promotes that version again, because a new `_meta` has no act
 
 GitHub evicts an Actions cache that has not been read for 7 days. After that, the next `rag-index`
 run embeds the whole corpus again: about 4M of the 5M monthly embedding tokens, so a second cold
-build in the same month would exceed the free quota. Run `rag-index` at least weekly, or accept one
-cold build a month.
+build in the same month would exceed the free quota. Run `rag-index` when the corpus or the pins change, not on a
+fixed cadence, and accept one cold build a month. Each run's eval also spends about 100 reranks of
+the 500 per month shared with the live demo, even when the build is a no-op.
 
 A build that fails after the upserts (for example during the OpenSearch bulk write, or while waiting
 for Pinecone to show all vectors) can leave a `v<version>` namespace or a `<prefix>-v<version>`

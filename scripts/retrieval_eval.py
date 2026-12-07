@@ -36,7 +36,9 @@ import numpy as np
 
 try:  # the heading cap is half of the scoring key; the scoring tests run without the [rag] extra
     from rtdp.rag.chunk import MAX_HEADING_CHARS
-except ImportError:  # pinned equal to chunk.MAX_HEADING_CHARS by test_heading_cap_matches_chunk
+except ImportError as exc:  # pinned to chunk.MAX_HEADING_CHARS by test_heading_cap_matches_chunk
+    if not (exc.name or "").startswith("langchain"):
+        raise
     MAX_HEADING_CHARS = 300
 
 REPO_ROOT = Path(__file__).resolve().parents[1]

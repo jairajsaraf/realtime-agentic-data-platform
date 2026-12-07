@@ -40,22 +40,29 @@ def test_versioned_index_bm25_filter_and_delete(stores):
     chunks = [
         Chunk(f"id{i}", t, s, f"{s}/{i}.md", "u", "H", "lic") for i, (s, t) in enumerate(texts)
     ]
+    chunks.append(Chunk("id10", "Radio stack notes", "stack/duckdb", "x.md", "u", "H", "lic"))
     assert stores.os_count(VER) is None
     stores.rebuild_os(VER, chunks)
-    assert stores.os_count(VER) == 10
+    assert stores.os_count(VER) == 11
     stores.rebuild_os(VER, chunks)  # rebuild replaces, never duplicates
-    assert stores.os_count(VER) == 10
+    assert stores.os_count(VER) == 11
     idx, client = stores.os_index(VER), stores.os
     hits = client.search(index=idx, body={"query": {"match": {"text": "snapshot time travel"}}})
     assert hits["hits"]["hits"][0]["_id"] == "id0"
     body = {
         "query": {
-            "bool": {"must": {"match": {"text": "radio"}}, "filter": {"term": {"source": "aim"}}}
+            "bool": {
+                "must": {"match": {"text": "radio"}},
+                "filter": {"term": {"source_group": "aim"}},
+            }
         }
     }
     assert client.search(index=idx, body=body)["hits"]["total"]["value"] == 9
-    body["query"]["bool"]["filter"]["term"]["source"] = "project"
+    body["query"]["bool"]["filter"]["term"]["source_group"] = "project"
     assert client.search(index=idx, body=body)["hits"]["total"]["value"] == 0
+    body["query"]["bool"]["must"]["match"]["text"] = "stack notes"
+    body["query"]["bool"]["filter"]["term"]["source_group"] = "stack"
+    assert [h["_id"] for h in client.search(index=idx, body=body)["hits"]["hits"]] == ["id10"]
     stores.drop_os(VER)
     assert stores.os_count(VER) is None
 

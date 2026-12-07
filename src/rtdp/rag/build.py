@@ -51,10 +51,11 @@ def version_of(chunks: list[Chunk]) -> str:
 
 
 def wait_visible(
-    stores: Stores, version: str, n: int, *, timeout=VISIBLE_TIMEOUT_S, sleep=time.sleep,
-    clock=time.monotonic,
+    stores: Stores, version: str, n: int, *, timeout=VISIBLE_TIMEOUT_S, sleep=None,
+    clock=None,
 ) -> None:  # fmt: skip
     """Block until Pinecone reports n vectors for the version (it is eventually consistent)."""
+    sleep, clock = sleep or time.sleep, clock or time.monotonic  # resolved late so tests can patch
     end = clock() + timeout
     while stores.pine_counts().get(f"v{version}") != n:
         if clock() >= end:

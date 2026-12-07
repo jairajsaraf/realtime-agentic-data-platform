@@ -568,3 +568,50 @@ def test_main_scores_the_build_dir_version(tmp_path, monkeypatch):
     expected = rb.version_of(chunk_sections(rows))
     assert seen["version"] == expected
     assert json.loads(out.read_text())["index_version"] == expected
+
+
+def _bench_main(tmp_path, monkeypatch, built):
+    pytest.importorskip("langchain_text_splitters")
+    from rtdp.rag import build as rb
+    from rtdp.rag import parse
+    from rtdp.rag import search as rs
+    from rtdp.rag.chunk import chunk_sections
+
+    rows = [("project", "a.md", "a.md", "project", parse.Section("H", "one two"))]
+    monkeypatch.setattr(parse, "iter_corpus", lambda *a, **k: iter(rows))
+    chunks = chunk_sections(rows)
+    ver = rb.version_of(chunks)
+    cache = rb.EmbedCache(tmp_path / "embed_cache.sqlite")
+    for c in chunks:
+        cache.put(c.id, [1.0, 0.0])
+    cache.commit()
+    cache.close()
+    queried = []
+
+    class Index:
+        def query(self, vector, top_k, namespace):
+            queried.append(namespace)
+            return {"matches": [{"id": chunks[0].id}]}
+
+    class Embed:
+        def embed_query(self, q):
+            return [1.0, 0.0]
+
+    conn = {"embed": Embed(), "index": Index(), "prefix": "p"}
+    monkeypatch.setattr(rs, "_connect", lambda settings: conn)
+    monkeypatch.setattr(ev, "_built_versions", lambda c: [ver] if built else ["other"])
+    out = tmp_path / "bench.json"
+    args = ["--questions", str(write_questions(tmp_path)), "--out", str(out)]
+    code = bench.main([*args, "--build-dir", str(tmp_path)], settings=make_settings())
+    return code, out, ver, queried
+
+
+def test_bench_main_queries_the_built_version(tmp_path, monkeypatch):
+    code, out, ver, queried = _bench_main(tmp_path, monkeypatch, built=True)
+    assert code == 0 and set(queried) == {f"v{ver}"}
+    assert json.loads(out.read_text())["index_version"] == ver
+
+
+def test_bench_main_exits_2_when_version_not_built(tmp_path, monkeypatch):
+    code, out, _, queried = _bench_main(tmp_path, monkeypatch, built=False)
+    assert code == 2 and not queried and not out.exists()

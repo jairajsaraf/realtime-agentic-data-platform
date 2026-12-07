@@ -17,9 +17,9 @@ TAGS = {"paraphrase", "identifier", "unanswerable"}
 SOURCES = {"project", "aim", "stack"}
 
 
-def _triples(only: set[str]) -> set[tuple[str, str, str]]:
+def _triples(only: set[str]) -> Counter:
     rows = iter_corpus(ROOT / DEFAULT_BUILD_DIR, load_manifest(), ROOT, only)
-    return {(src, path, s.heading_path) for src, path, _u, _l, s in rows}
+    return Counter((src, path, s.heading_path) for src, path, _u, _l, s in rows)
 
 
 def _golds(kind: str):
@@ -62,7 +62,7 @@ def test_at_most_three_questions_per_primary_file():
 
 def test_project_golds_exist():
     have = _triples({"project"})
-    missing = [(i, t) for i, t in _golds("project") if t not in have]
+    missing = [(i, t) for i, t in _golds("project") if have[t] != 1]  # exactly one section each
     assert not missing, missing
 
 
@@ -74,5 +74,5 @@ def test_fetched_golds_exist(kind):
     have = _triples({kind})
     golds = _golds(kind)
     assert golds
-    missing = [(i, t) for i, t in golds if t not in have]
+    missing = [(i, t) for i, t in golds if have[t] != 1]  # exactly one section each
     assert not missing, missing

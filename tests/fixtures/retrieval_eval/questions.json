@@ -21,6 +21,11 @@
      "source": "project",
      "path": "RUNBOOK.md",
      "heading_path": "Runbook — fresh clone (Windows PowerShell) > Known limitations > Stage 2A — read-only serving layer > Endpoints"
+    },
+    {
+     "source": "project",
+     "path": "RUNBOOK.md",
+     "heading_path": "Runbook — fresh clone (Windows PowerShell) > Known limitations > Stage 2A — read-only serving layer > curl examples"
     }
    ]
   },
@@ -39,6 +44,11 @@
      "source": "project",
      "path": "docs/adr/0001-pyiceberg-duckdb-sqlite-no-jvm.md",
      "heading_path": "1. pyiceberg, DuckDB, and a SQLite catalog, with no JVM > Consequences"
+    },
+    {
+     "source": "project",
+     "path": "RUNBOOK.md",
+     "heading_path": "Runbook — fresh clone (Windows PowerShell) > J. Hugging Face Space (synthetic by default, optional live OpenSky)"
     }
    ]
   },
@@ -126,6 +136,16 @@
      "source": "project",
      "path": "RUNBOOK.md",
      "heading_path": "Runbook — fresh clone (Windows PowerShell) > Known limitations"
+    },
+    {
+     "source": "project",
+     "path": "README.md",
+     "heading_path": "Real-time agentic data platform > Limitations"
+    },
+    {
+     "source": "project",
+     "path": "docs/adr/0001-pyiceberg-duckdb-sqlite-no-jvm.md",
+     "heading_path": "1. pyiceberg, DuckDB, and a SQLite catalog, with no JVM > Consequences"
     }
    ]
   },
@@ -139,6 +159,21 @@
      "source": "project",
      "path": "deploy/README.md",
      "heading_path": "Deploy assets — single-host topology > S3-compatible backend (self-hosted MinIO via the `aws` backend) > MinIO object-data location (`RTDP_MINIO_DATA_PATH`)"
+    },
+    {
+     "source": "project",
+     "path": "RUNBOOK.md",
+     "heading_path": "Runbook — fresh clone (Windows PowerShell) > H. Stage E — containerized single-host topology & observability (ops-only) > 2. Single-host Docker Compose topology"
+    },
+    {
+     "source": "project",
+     "path": "RUNBOOK.md",
+     "heading_path": "Runbook — fresh clone (Windows PowerShell) > Stage E6 — single-host go-live > E6.2 — provisioning + first deploy (manual; human-in-the-loop; historical)"
+    },
+    {
+     "source": "project",
+     "path": "RUNBOOK.md",
+     "heading_path": "Runbook — fresh clone (Windows PowerShell) > Stage E6 — single-host go-live > Local verification (no cloud, no real keys)"
     }
    ]
   },
@@ -152,6 +187,11 @@
      "source": "project",
      "path": "deploy/README.md",
      "heading_path": "Deploy assets — single-host topology > Portable VM path (host retired) > Checkout alignment (host must match the approved commit)"
+    },
+    {
+     "source": "project",
+     "path": "RUNBOOK.md",
+     "heading_path": "Runbook — fresh clone (Windows PowerShell) > Stage E6 — single-host go-live > E6.2 — provisioning + first deploy (manual; human-in-the-loop; historical)"
     }
    ]
   },
@@ -170,6 +210,11 @@
      "source": "project",
      "path": "RUNBOOK.md",
      "heading_path": "Runbook — fresh clone (Windows PowerShell) > Known limitations > Stage E — productionization & observability > Edge, TLS & single-host go-live"
+    },
+    {
+     "source": "project",
+     "path": "RUNBOOK.md",
+     "heading_path": "Runbook — fresh clone (Windows PowerShell) > Stage E6 — single-host go-live > Security notes"
     }
    ]
   },
@@ -206,7 +251,7 @@
   },
   {
    "id": "q012",
-   "question": "Is the Datadog monitoring for this project running anywhere right now?",
+   "question": "Are the Datadog monitors and dashboard written for the retired single-host Compose stack deployed anywhere now?",
    "source": "project",
    "tag": "paraphrase",
    "gold": [
@@ -224,6 +269,11 @@
      "source": "project",
      "path": "RUNBOOK.md",
      "heading_path": "Runbook — fresh clone (Windows PowerShell) > Known limitations > Stage E — productionization & observability > Telemetry boundary (no-op by default)"
+    },
+    {
+     "source": "project",
+     "path": "README.md",
+     "heading_path": "Real-time agentic data platform > Observability"
     }
    ]
   },
@@ -273,6 +323,11 @@
      "source": "project",
      "path": "docs/adr/0001-pyiceberg-duckdb-sqlite-no-jvm.md",
      "heading_path": "1. pyiceberg, DuckDB, and a SQLite catalog, with no JVM > Decision"
+    },
+    {
+     "source": "project",
+     "path": "RUNBOOK.md",
+     "heading_path": "Runbook — fresh clone (Windows PowerShell) > Known limitations"
     }
    ]
   },
@@ -291,6 +346,11 @@
      "source": "project",
      "path": "RUNBOOK.md",
      "heading_path": "Runbook — fresh clone (Windows PowerShell) > Known limitations > Optional add-on — MCP server over the read API"
+    },
+    {
+     "source": "project",
+     "path": "README.md",
+     "heading_path": "Real-time agentic data platform > Architecture"
     }
    ]
   },
@@ -358,7 +418,7 @@
   },
   {
    "id": "q021",
-   "question": "What did the agent gain after Claude Haiku refused wide row dumps and miscounted raw rows on live data?",
+   "question": "What did the agent gain after Claude Haiku balked at big row dumps and got raw row counts wrong on live data?",
    "source": "project",
    "tag": "paraphrase",
    "gold": [
@@ -366,6 +426,11 @@
      "source": "project",
      "path": "docs/adr/0005-live-demo-vercel-frontend-and-vm-backend.md",
      "heading_path": "5. Live demo: a Vercel frontend and a single-VM backend with live OpenSky data > Consequences"
+    },
+    {
+     "source": "project",
+     "path": "README.md",
+     "heading_path": "Real-time agentic data platform > What is in it > The agent"
     }
    ]
   },
@@ -379,6 +444,11 @@
      "source": "project",
      "path": "docs/adr/0006-gated-map-refresh-and-docs-search.md",
      "heading_path": "6. Gated map refresh and docs search in the demo agent > Consequences"
+    },
+    {
+     "source": "project",
+     "path": "README.md",
+     "heading_path": "Real-time agentic data platform > What is in it > Demo"
     }
    ]
   },
@@ -559,6 +629,21 @@
      "source": "aim",
      "path": "chap1_section_2.html",
      "heading_path": "Chapter 1. Air Navigation > Section 2. Performance-Based Navigation (PBN) and Area Navigation (RNAV) > 1-2-4. Recognizing, Mitigating, and Adapting to GPS Jamming and/or Spoofing"
+    },
+    {
+     "source": "aim",
+     "path": "chap1_section_1.html",
+     "heading_path": "Chapter 1. Air Navigation > Section 1. Navigation Aids > 1-1-13. User Reports Requested on NAVAID Outages"
+    },
+    {
+     "source": "aim",
+     "path": "chap5_section_1.html",
+     "heading_path": "Chapter 5. Air Traffic Procedures > Section 1. Preflight > 5-1-3. Notice to Airmen (NOTAM) System"
+    },
+    {
+     "source": "aim",
+     "path": "chap5_section_3.html",
+     "heading_path": "Chapter 5. Air Traffic Procedures > Section 3. En Route Procedures > 5-3-3. Additional Reports"
     }
    ]
   },
@@ -577,7 +662,7 @@
   },
   {
    "id": "q038",
-   "question": "At what height above the ground should a propeller-driven aircraft enter the traffic pattern?",
+   "question": "How high above the ground should a propeller aircraft be when it joins the pattern at an airport?",
    "source": "aim",
    "tag": "paraphrase",
    "gold": [
@@ -611,6 +696,11 @@
      "source": "aim",
      "path": "chap5_section_1.html",
      "heading_path": "Chapter 5. Air Traffic Procedures > Section 1. Preflight > 5-1-14. Closing VFR/DVFR Flight Plans"
+    },
+    {
+     "source": "aim",
+     "path": "chap6_section_2.html",
+     "heading_path": "Chapter 6. Emergency Procedures > Section 2. Emergency Services Available to Pilots > 6-2-6. Search and Rescue"
     }
    ]
   },
@@ -637,6 +727,11 @@
      "source": "aim",
      "path": "chap4_section_5.html",
      "heading_path": "Chapter 4. Air Traffic Control > Section 5. Surveillance Systems > 4-5-7. Automatic Dependent Surveillance-Broadcast (ADS-B) Services"
+    },
+    {
+     "source": "aim",
+     "path": "chap4_section_5.html",
+     "heading_path": "Chapter 4. Air Traffic Control > Section 5. Surveillance Systems > 4-5-10. Automatic Dependent Surveillance-Rebroadcast (ADS-R)"
     }
    ]
   },
@@ -811,6 +906,11 @@
      "source": "aim",
      "path": "chap4_section_1.html",
      "heading_path": "Chapter 4. Air Traffic Control > Section 1. Services Available to Pilots > 4-1-16. Safety Alert"
+    },
+    {
+     "source": "aim",
+     "path": "chap5_section_5.html",
+     "heading_path": "Chapter 5. Air Traffic Procedures > Section 5. Pilot/Controller Roles and Responsibilities > 5-5-7. Safety Alert"
     }
    ]
   },
@@ -863,7 +963,7 @@
   },
   {
    "id": "q061",
-   "question": "Which PyIceberg call expires snapshots older than three days?",
+   "question": "Which PyIceberg call drops snapshots more than 3 days old?",
    "source": "stack",
    "tag": "identifier",
    "gold": [
@@ -902,7 +1002,7 @@
   },
   {
    "id": "q064",
-   "question": "How does PyIceberg decide which rows are the same when merging an Arrow table into an Iceberg table?",
+   "question": "When upserting a PyArrow dataset with PyIceberg, how are existing rows matched to incoming ones?",
    "source": "stack",
    "tag": "paraphrase",
    "gold": [
@@ -959,7 +1059,7 @@
   },
   {
    "id": "q068",
-   "question": "Which Spark action compacts small Iceberg data files, and how do I set the target file size?",
+   "question": "Which Spark action compacts small Iceberg data files?",
    "source": "stack",
    "tag": "identifier",
    "gold": [
@@ -985,6 +1085,11 @@
      "source": "stack/iceberg",
      "path": "docs/docs/maintenance.md",
      "heading_path": "Maintenance > Recommended Maintenance > Expire Snapshots"
+    },
+    {
+     "source": "stack/iceberg",
+     "path": "docs/docs/api.md",
+     "heading_path": "Iceberg Java API > Tables > Update operations"
     }
    ]
   },
@@ -1055,6 +1160,11 @@
      "source": "stack/fastapi",
      "path": "docs/en/docs/advanced/events.md",
      "heading_path": "Lifespan Events > Lifespan > Lifespan function"
+    },
+    {
+     "source": "stack/fastapi",
+     "path": "docs/en/docs/advanced/events.md",
+     "heading_path": "Lifespan Events > Lifespan"
     }
    ]
   },
@@ -1094,6 +1204,11 @@
      "source": "stack/fastapi",
      "path": "docs/en/docs/tutorial/testing.md",
      "heading_path": "Testing > Using `TestClient`"
+    },
+    {
+     "source": "stack/fastapi",
+     "path": "docs/en/docs/index.md",
+     "heading_path": "FastAPI > Dependencies > `standard` Dependencies"
     }
    ]
   },
@@ -1151,6 +1266,21 @@
      "source": "stack/duckdb",
      "path": "docs/2.0/core_extensions/iceberg/iceberg_functions.md",
      "heading_path": "Iceberg Functions > `iceberg_snapshots`"
+    },
+    {
+     "source": "stack/duckdb",
+     "path": "docs/2.0/core_extensions/iceberg/iceberg_functions.md",
+     "heading_path": "Iceberg Functions"
+    },
+    {
+     "source": "stack/duckdb",
+     "path": "docs/2.0/core_extensions/iceberg/overview.md",
+     "heading_path": "Iceberg Extension > Reading Iceberg Tables > Metadata and Snapshots"
+    },
+    {
+     "source": "stack/duckdb",
+     "path": "docs/2.0/core_extensions/iceberg/overview.md",
+     "heading_path": "Iceberg Extension > Reading Iceberg Tables > Time Travel"
     }
    ]
   },
@@ -1203,6 +1333,11 @@
      "source": "stack/duckdb",
      "path": "docs/2.0/core_extensions/iceberg/iceberg_functions.md",
      "heading_path": "Iceberg Functions > Table Maintenance Functions > `iceberg_rollback_to_snapshot`"
+    },
+    {
+     "source": "stack/duckdb",
+     "path": "docs/2.0/core_extensions/iceberg/iceberg_functions.md",
+     "heading_path": "Iceberg Functions"
     }
    ]
   },
@@ -1221,6 +1356,11 @@
      "source": "stack/duckdb",
      "path": "docs/2.0/core_extensions/iceberg/iceberg_options.md",
      "heading_path": "Iceberg Options > “Guessing” Metadata Versions"
+    },
+    {
+     "source": "stack/duckdb",
+     "path": "docs/2.0/core_extensions/iceberg/overview.md",
+     "heading_path": "Iceberg Extension > Reading Iceberg Tables > Limitations of Direct Reads"
     }
    ]
   },
@@ -1234,6 +1374,11 @@
      "source": "stack/duckdb",
      "path": "docs/2.0/clients/python/dbapi.md",
      "heading_path": "Python DB API > Connection > File-Based Connection > `read_only` Connections"
+    },
+    {
+     "source": "stack/duckdb",
+     "path": "docs/2.0/connect/concurrency.md",
+     "heading_path": "Concurrency > Handling Concurrency > Single Process"
     }
    ]
   },
@@ -1247,6 +1392,11 @@
      "source": "stack/duckdb",
      "path": "docs/2.0/data/parquet/tips.md",
      "heading_path": "Parquet Tips > Tips for Reading Parquet Files > Use `union_by_name` When Loading Files with Different Schemas"
+    },
+    {
+     "source": "stack/duckdb",
+     "path": "docs/2.0/data/multiple_files/combining_schemas.md",
+     "heading_path": "Combining Schemas > Union by Name"
     }
    ]
   },
@@ -1338,6 +1488,11 @@
      "source": "stack/langchain",
      "path": "src/oss/langchain/human-in-the-loop.mdx",
      "heading_path": "Human-in-the-loop > Interrupt decision types"
+    },
+    {
+     "source": "stack/langchain",
+     "path": "src/oss/langchain/frontend/human-in-the-loop.mdx",
+     "heading_path": "Human-in-the-Loop > Decision types > Respond"
     }
    ]
   },
@@ -1356,6 +1511,16 @@
      "source": "stack/langchain",
      "path": "src/oss/langgraph/add-memory.mdx",
      "heading_path": "Memory > Add short-term memory > Use in production"
+    },
+    {
+     "source": "stack/langchain",
+     "path": "src/oss/langgraph/checkpointers.mdx",
+     "heading_path": "Checkpointers > Checkpointer libraries"
+    },
+    {
+     "source": "stack/langchain",
+     "path": "src/oss/langgraph/persistence.mdx",
+     "heading_path": "Persistence > Troubleshooting common issues > `MemorySaver` does not persist between restarts"
     }
    ]
   },
@@ -1374,12 +1539,17 @@
      "source": "stack/langchain",
      "path": "src/oss/langchain/middleware/built-in.mdx",
      "heading_path": "Prebuilt middleware > Provider-agnostic middleware > Model refusal > Handle a refusal"
+    },
+    {
+     "source": "stack/langchain",
+     "path": "src/oss/langchain/structured-output.mdx",
+     "heading_path": "Structured output > Tool calling strategy > Error handling > Model refusal"
     }
    ]
   },
   {
    "id": "q098",
-   "question": "Is there a DuckDB extension for querying TimescaleDB hypertables?",
+   "question": "Is there a DuckDB extension for reading data from InfluxDB?",
    "source": "stack",
    "tag": "unanswerable",
    "gold": []

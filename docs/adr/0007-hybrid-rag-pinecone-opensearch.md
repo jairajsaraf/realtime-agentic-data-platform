@@ -91,7 +91,8 @@ that say whether a change helps.
   how an archived index is restored, is not documented as of writing.
 - The demo's questions and tool results leave the backend for LangSmith whenever its key is set.
   This was accepted with the tracing decision.
-- Not verified live: this repo's build, search and promote path has not run against the live
-  services, no index has been promoted, and no retrieval numbers are recorded. Fine-grained access
-  control on the domain and LangSmith tracing of agent runs have not been exercised. CI covers
-  these paths with fakes and a local container only.
+- Verified live once (2026-12-08): a `rag-index` run built index version `7d8349e151c5` through the
+  domain's fine-grained access control, scored it, uploaded the eval to LangSmith and promoted it
+  (`results/retrieval_eval.json`, `results/retrieval_bench.json`). On 2026-12-10 a live check on the
+  VM backend returned reranked hybrid results and its agent run appeared as a LangSmith trace. CI
+  covers these paths with fakes and a local container only.

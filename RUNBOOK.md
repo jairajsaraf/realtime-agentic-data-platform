@@ -774,8 +774,9 @@ Remove-Item -Recurse -Force _warehouse, _demo, .localstack -ErrorAction Silently
   `deploy-vps`), with the Space (section J, `deploy-space`) as the fallback. Multi-host /
   Kubernetes / real-AWS deployment of the stack remains out of scope; the one AWS resource is the
   OpenSearch domain that `search_docs` reads (section N).
-- **Docs retrieval (section N):** built and tested with fakes and a local OpenSearch container,
-  not yet run against the live services; no retrieval numbers are recorded. The lexical fallback
+- **Docs retrieval (section N):** tested with fakes and a local OpenSearch container; one live
+  `rag-index` run (2026-12-08) built, scored and promoted index version `7d8349e151c5`, recorded in
+  `results/retrieval_eval.json` and `results/retrieval_bench.json`. The lexical fallback
   covers only this project's docs. Pinecone Starter's rerank quota is shared by the demo and eval
   runs. AWS's Free-plan terms say the account behind the OpenSearch domain closes when its credits or
   plan run out.
@@ -1421,8 +1422,8 @@ ends. Always Free idle reclaim applies to Always Free instances, not to this pai
 `search_docs` uses hybrid retrieval when the optional `[rag]` extra is installed, its keys are set
 and an index version has been promoted; otherwise it falls back to the keyword search over the
 tracked docs (section J). The design is [ADR 0007](docs/adr/0007-hybrid-rag-pinecone-opensearch.md).
-None of this has run against the live services yet: no index has been promoted and no retrieval
-numbers are recorded. Every step below that creates an account, a key, a cloud resource or a secret, and every
+One live `rag-index` run (2026-12-08) built, scored and promoted index version `7d8349e151c5`; its
+results are in `results/retrieval_eval.json` and `results/retrieval_bench.json`. Every step below that creates an account, a key, a cloud resource or a secret, and every
 `rag-index` run, is an owner action. Use placeholders such as `<domain-endpoint>` and
 `<account-id>`; never paste real values into the repo.
 

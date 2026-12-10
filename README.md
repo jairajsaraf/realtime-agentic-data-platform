@@ -18,8 +18,8 @@ area from live OpenSky data, polled once a minute, and takes questions for the a
   There is no autonomous action or fine-tuning. Docs retrieval (`search_docs`) is hybrid when
   configured: Pinecone vectors plus Amazon OpenSearch BM25, fused and reranked. Without its keys it
   falls back to keyword search (SQLite FTS5) over the tracked docs. The hybrid path is tested in CI
-  with fakes and a local OpenSearch container and has not yet run against the live services, so
-  no retrieval numbers exist yet.
+  with fakes and a local OpenSearch container. One live build (index version `7d8349e151c5`) was
+  scored and then promoted; its numbers are the retrieval rows under Results.
 - Everything tested in CI runs on synthetic data only. The one real-data artifact is a counts-only
   record of a single OpenSky ingest. Real OpenSky data stays
   opt-in, network-gated, never run in CI, never committed. The live demo is the one place it is
@@ -386,9 +386,11 @@ shared Datadog dashboard behind a toggle. The Compose-era dashboard, monitors, a
 - Not verified live: whether Server-Sent Events from `/demo/ask/stream` stream unbuffered through
   proxies, CDNs and the Gradio mount (tests cover it in-process only), and whether the live model
   proposes `refresh_map` in live use (tests use a scripted model).
-- Hybrid docs retrieval has not run against the live services: no index has been promoted and
-  no retrieval numbers are recorded. Until keys are set and an index is promoted, `search_docs`
-  answers with keyword search over this project's docs only. The agent eval does not cover docs
+- Hybrid docs retrieval has one recorded live run (2026-12-08): the `rag-index` workflow built
+  index version `7d8349e151c5`, scored that candidate on the frozen questions before promoting it,
+  and promoted it, so the retrieval rows describe the index the demo serves. A later re-index needs
+  its own run and its own numbers. Without its keys or a promoted index, `search_docs` answers with
+  keyword search over this project's docs only. The agent eval does not cover docs
   search or the approval step, and the retrieval eval scores retrieval, not answers.
 - Pinecone Starter's rerank quota is small and shared by the demo and every eval run; when it is
   spent, results are not reranked. The OpenSearch domain sits on an AWS Free-plan account, which
